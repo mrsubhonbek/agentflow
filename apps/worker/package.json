@@ -1,0 +1,5 @@
+{
+  "name": "@agentflow/worker",
+  "private": true,
+  "dependencies": { "bullmq": "5.81.6" }
+}

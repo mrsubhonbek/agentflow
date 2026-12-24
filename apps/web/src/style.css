@@ -1,0 +1,25 @@
+body {
+  margin: 0;
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  background: #101523;
+  color: #d7dfee;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  padding: 2rem;
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 9vw, 4.5rem);
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+}
+
+a, p:first-child {
+  color: #7ee6d7;
+}

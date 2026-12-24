@@ -1,0 +1,22 @@
+{
+  "name": "agentflow",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=22.14" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint apps packages --max-warnings 0",
+    "build": "tsc -b apps/api apps/worker && npm run build -w @agentflow/web",
+    "pretest": "tsc -b packages/engine",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "^22.15.0",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}
