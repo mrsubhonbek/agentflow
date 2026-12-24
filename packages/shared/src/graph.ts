@@ -52,7 +52,9 @@ function coordinate(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000;
 }
 
-export function parseGraph(value: unknown): WorkflowGraph | { error: string } {
+type GraphError = { error: string; nodeId?: string; edgeId?: string };
+
+export function parseGraph(value: unknown): WorkflowGraph | GraphError {
   if (!exact(value, ['nodes', 'edges']) || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) {
     return { error: 'Expected a graph with blocks and connections.' };
   }
@@ -61,7 +63,7 @@ export function parseGraph(value: unknown): WorkflowGraph | { error: string } {
     if (!exact(node, ['id', 'type', 'position', 'data']) || !identifier(node.id) || nodes.has(node.id) ||
         typeof node.type !== 'string' || !Object.hasOwn(blocks, node.type) ||
         !exact(node.position, ['x', 'y']) || !coordinate(node.position.x) || !coordinate(node.position.y)) {
-      return { error: 'Check the block types, IDs and positions.' };
+      return { error: 'Check the block types, IDs and positions.', nodeId: identifier(node?.id) ? node.id : undefined };
     }
     const type = node.type as BlockType;
     const data = node.data;
@@ -69,7 +71,7 @@ export function parseGraph(value: unknown): WorkflowGraph | { error: string } {
         !exact(data.config, Object.keys(blocks[type].fields)) ||
         !Object.values(data.config).every(field => text(field, configLimit)) ||
         (type === 'merge' && !['all', 'any'].includes(String(data.config.strategy)))) {
-      return { error: 'Check block names and settings. Do not include credentials.' };
+      return { error: 'Check block names and settings. Do not include credentials.', nodeId: node.id };
     }
     nodes.set(node.id, type);
   }
@@ -80,15 +82,27 @@ export function parseGraph(value: unknown): WorkflowGraph | { error: string } {
     if (!exact(edge, ['id', 'source', 'target', 'sourceHandle', 'targetHandle']) ||
         !identifier(edge.id) || ids.has(edge.id) || !identifier(edge.source) || !identifier(edge.target) ||
         typeof edge.sourceHandle !== 'string' || typeof edge.targetHandle !== 'string') {
-      return { error: 'Invalid connection fields or duplicate ID.' };
+      return {
+        error: 'Invalid connection fields or duplicate ID.',
+        edgeId: identifier(edge?.id) ? edge.id : undefined,
+        nodeId: identifier(edge?.source) && typeof edge.sourceHandle !== 'string'
+          ? edge.source : identifier(edge?.target) ? edge.target : undefined,
+      };
     }
     const source = nodes.get(edge.source);
     const target = nodes.get(edge.target);
     const key = `${edge.source}:${edge.sourceHandle}:${edge.target}:${edge.targetHandle}`;
-    if (!source || !target || edge.source === edge.target || connections.has(key) ||
-        !(blocks[source].outputs as string[]).includes(edge.sourceHandle) ||
-        !(blocks[target].inputs as string[]).includes(edge.targetHandle)) {
-      return { error: 'Check for duplicate connections or invalid blocks and ports.' };
+    if (!source || !target) {
+      return { error: 'Connection references a missing block.', edgeId: edge.id, nodeId: source ? edge.source : edge.target };
+    }
+    if (!(blocks[source].outputs as string[]).includes(edge.sourceHandle)) {
+      return { error: 'Invalid output port.', edgeId: edge.id, nodeId: edge.source };
+    }
+    if (!(blocks[target].inputs as string[]).includes(edge.targetHandle)) {
+      return { error: 'Invalid input port.', edgeId: edge.id, nodeId: edge.target };
+    }
+    if (edge.source === edge.target || connections.has(key)) {
+      return { error: 'Duplicate connection or self-reference.', edgeId: edge.id, nodeId: edge.target };
     }
     ids.add(edge.id);
     connections.add(key);

@@ -1,0 +1,101 @@
+import { blocks } from '@agentflow/shared';
+import { render } from './condition';
+import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
+import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
+
+function sample(text: string): Value {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function demoTask({ node, input, context }: Task): Value {
+  const { config } = node.data;
+  const prompt = config.instructions ?? config.prompt ?? config.tool;
+  return {
+    simulated: true,
+    text: `[Demo: simulated ${blocks[node.type].title}] ${render(prompt, input, context)}`,
+  };
+}
+
+type ActiveInput = { port: string; value: Value; context: RunContext };
+
+function combine(active: ActiveInput[], strategy: string) {
+  // Both strategies wait for terminal prerequisites. Skips are not data.
+  // Keep the two namespaces distinct even if branches write the same context key.
+  const entries = strategy === 'any' ? active.slice(0, 1) : active;
+  return {
+    input: Object.fromEntries(entries.map(item => [item.port, item.value])),
+    context: Object.fromEntries(entries.map(item => [item.port, item.context])),
+  };
+}
+
+async function runStep(step: Step, parents: StepResult[], initial: RunContext,
+  executeTask: NonNullable<RunOptions['executeTask']>): Promise<StepResult> {
+  const { node, incoming } = step;
+  const { id: nodeId, type, data: { config } } = node;
+  const active: ActiveInput[] = [];
+  for (const [index, result] of parents.entries()) {
+    const edge = incoming[index];
+    if (result.status === 'skipped') continue;
+    if (result.status !== 'completed') return { nodeId, status: 'blocked' };
+    if (result.branch && result.branch !== edge.sourceHandle) continue;
+    // Each edge transfers a snapshot, including when both branches are built-in
+    // blocks rather than tasks. A join never aliases a predecessor's result.
+    active.push(structuredClone({ port: edge.targetHandle, value: result.output, context: result.context }));
+  }
+  if (type !== 'trigger' && !active.length) return { nodeId, status: 'skipped' };
+
+  if (type === 'trigger') {
+    return { nodeId, status: 'completed', output: sample(config.input), context: initial };
+  }
+  const { input, context } = type === 'merge'
+    ? combine(active, config.strategy)
+    : { input: active[0].value, context: active[0].context };
+  switch (type) {
+    case 'approval':
+      return { nodeId, status: 'waiting', request: render(config.request, input, context), input, context };
+    case 'condition':
+      return { nodeId, status: 'completed', output: input, context, branch: step.condition!(input, context) ? 'true' : 'false' };
+    case 'parallel':
+    case 'merge':
+      return { nodeId, status: 'completed', output: input, context };
+    case 'context':
+      return { nodeId, status: 'completed', output: input, context: { ...context, [nodeId]: sample(config.text) } };
+    case 'output':
+      return { nodeId, status: 'completed', output: render(config.template, input, context), context };
+    case 'agent':
+    case 'llm':
+    case 'mcp': {
+      // Do not hand the plan to a task, or publish references a task may retain.
+      const task = { node: structuredClone(node), input, context };
+      const output = await executeTask(task);
+      return structuredClone({ nodeId, status: 'completed', output, context: task.context });
+    }
+  }
+}
+
+export async function executeWorkflow(value: unknown, options: RunOptions = {}): Promise<RunResult> {
+  const { order, issues } = prepareWorkflow(value);
+  if (issues.length) throw new WorkflowValidationError(issues);
+
+  const initial = structuredClone(options.context ?? {});
+  const executeTask = options.executeTask ?? demoTask;
+  const tasks = new Map<string, Promise<StepResult>>();
+  for (const step of order) {
+    // Await only direct predecessors, not an entire topological level.
+    const parents = step.incoming.map(edge => tasks.get(edge.source)!);
+    const result = Promise.all(parents)
+      .then(results => runStep(step, results, initial, executeTask))
+      .catch((): StepResult => ({
+        nodeId: step.node.id, status: 'failed', message: 'Block execution failed.',
+      }));
+    tasks.set(step.node.id, result);
+  }
+  const steps = await Promise.all(tasks.values());
+  const failed = steps.some(step => step.status === 'failed');
+  const waiting = steps.some(step => step.status === 'waiting');
+  return { status: failed ? 'failed' : waiting ? 'waiting' : 'completed', steps };
+}
