@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { HealthReport, Workflow } from '@agentflow/shared';
 import '@fontsource-variable/inter';
@@ -6,8 +6,10 @@ import { Artwork } from './artwork.js';
 import { Icon, Mark } from './icons.js';
 import { WorkflowDialog } from './workflow-dialog.js';
 import './style.css';
+import { Editor } from './editor/editor.js';
 
-const currentPage = () => location.hash === '#workflows' ? 'Workflows' : 'Dashboard';
+const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
+  (location.hash === '#workflows' ? 'Workflows' : 'Dashboard');
 const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
@@ -81,13 +83,18 @@ function WorkflowList({ items, dashboard, open }: {
     <ul className={dashboard ? 'recent' : 'collection'}>
       {(dashboard ? items.slice(0, 4) : items).map(item => (
         <li key={item.id}>
-          <button className="workflow" onClick={() => open(item)}>
+          <button className="workflow" onClick={() => {
+            if (dashboard) open(item);
+            else location.hash = `workflows/${item.id}`;
+          }}>
             <span className="tile"><Icon name="flow" size={21} /></span>
             <strong dir="auto">{item.name}</strong>
             {!dashboard && <span className="description" dir="auto">{item.description || 'No description'}</span>}
             <time dateTime={item.createdAt}>{created.format(new Date(item.createdAt))}</time>
             <Icon name="next" size={16} />
           </button>
+          {!dashboard && <button className="details-link" onClick={() => open(item)}
+            aria-label={`Details for ${item.name}`}>Details</button>}
         </li>
       ))}
     </ul>
@@ -101,9 +108,16 @@ function App() {
   const [attempt, setAttempt] = useState(0);
   const [dialog, setDialog] = useState<Workflow | 'new' | null>(null);
   const dashboard = page === 'Dashboard';
+  const editor = !dashboard && page !== 'Workflows';
+  const unsaved = useRef(false);
 
   useEffect(() => {
-    function navigate() {
+    function navigate(event: HashChangeEvent) {
+      if (unsaved.current && !window.confirm('Discard unsaved workflow changes?')) {
+        history.replaceState(null, '', event.oldURL);
+        return;
+      }
+      unsaved.current = false;
       setPage(currentPage());
       setDialog(null);
       window.scrollTo(0, 0);
@@ -113,6 +127,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (editor) return;
     document.title = `${page} · AgentFlow`;
     const request = new AbortController();
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
@@ -134,7 +149,9 @@ function App() {
         .catch(() => { if (!request.signal.aborted) setHealth(null); });
     }
     return () => request.abort();
-  }, [page, dashboard, attempt]);
+  }, [page, dashboard, editor, attempt]);
+
+  if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
 
   const create = (
     <button className="primary" onClick={() => setDialog('new')}>

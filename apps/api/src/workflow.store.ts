@@ -1,9 +1,9 @@
-import { Injectable, ServiceUnavailableException, type OnModuleInit } from '@nestjs/common';
-import type { Workflow, WorkflowInput } from '@agentflow/shared';
+import { Injectable, NotFoundException, ServiceUnavailableException, type OnModuleInit } from '@nestjs/common';
+import type { Workflow, WorkflowGraph, WorkflowInput } from '@agentflow/shared';
 import { Connections } from './connections';
 
 const columns = 'id, name, description, created_at AS "createdAt"';
-type WorkflowRow = Omit<Workflow, 'createdAt'> & { createdAt: Date };
+type WorkflowRow = Omit<Workflow, 'createdAt'> & { createdAt: Date; graph?: WorkflowGraph };
 
 @Injectable()
 export class WorkflowStore implements OnModuleInit {
@@ -19,6 +19,10 @@ export class WorkflowStore implements OnModuleInit {
         created_at timestamptz NOT NULL DEFAULT now()
       )
     `);
+    await this.connections.postgres.query(`
+      ALTER TABLE workflows ADD COLUMN IF NOT EXISTS graph jsonb
+      NOT NULL DEFAULT '{"nodes":[],"edges":[]}'::jsonb
+    `);
   }
 
   list() {
@@ -33,7 +37,16 @@ export class WorkflowStore implements OnModuleInit {
     return workflow;
   }
 
-  private async query(sql: string, values: string[] = []): Promise<Workflow[]> {
+  async graph(id: string, update?: WorkflowGraph) {
+    const [workflow] = update
+      ? await this.query(`UPDATE workflows SET graph = $2::jsonb WHERE id = $1 RETURNING ${columns}, graph`,
+          [id, JSON.stringify(update)])
+      : await this.query(`SELECT ${columns}, graph FROM workflows WHERE id = $1`, [id]);
+    if (!workflow) throw new NotFoundException('Workflow not found.');
+    return workflow;
+  }
+
+  private async query(sql: string, values: string[] = []) {
     try {
       const { rows } = await this.connections.postgres.query<WorkflowRow>(sql, values);
       return rows.map(row => ({ ...row, createdAt: row.createdAt.toISOString() }));

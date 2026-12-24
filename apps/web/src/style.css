@@ -198,6 +198,9 @@ main { padding-block: 42px 64px; }
 
 /* Saved workflows */
 .collection { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.collection li { position: relative; }
+.details-link { position: absolute; right: 14px; bottom: 14px; padding: 8px; color: var(--accent); font-size: 12px; }
+.details-link:hover { text-decoration: underline; }
 .recent, .recent li, .overview > * { min-width: 0; }
 .workflow { display: grid; width: 100%; text-align: left; padding: 16px 24px; align-items: center; gap: 14px; }
 .workflow strong { font-size: 15px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }

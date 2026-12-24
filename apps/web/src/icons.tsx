@@ -12,6 +12,21 @@ const paths = {
   layers: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5M2 16l10 5 10-5',
   spark: 'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v5m-2.5-2.5h5',
   external: 'M6 18 18 6M7 6h11v11',
+  save: 'M3 3h13l5 5v13H3z M7 3v6h8V3M7 21v-8h10v8',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  terminal: 'm4 6 6 6-6 6m9 0h7',
+  back: 'M20 12H4l6-6m-6 6 6 6',
+  settings: 'M3 7h3m5 0h10M3 17h10m5 0h3M6 5h5v4H6zM13 15h5v4h-5z',
+  trigger: 'm14 2-11 12h8l-1 8 11-13h-8z',
+  agent: 'M4 8h16v12H4z M12 8V4m-2 0h4M8 13v2m8-2v2M1 12v4m22-4v4',
+  llm: 'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v5m-2.5-2.5h5',
+  mcp: 'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',
+  condition: 'm9 6 6 6-6 6-6-6zM15 12h2q2 0 2-2V4m-3 2 3-3 3 3m-7 6h2q2 0 2 2v6m-3-2 3 3 3-3',
+  parallel: 'M3 12h4q4 0 4-4t4-4h6m-4-3 4 3-4 3M7 12q4 0 4 4t4 4h6m-4-3 4 3-4 3',
+  merge: 'M3 5h3q4 0 4 3t4 4h7M3 19h3q4 0 4-3t4-4m3-4 4 4-4 4',
+  context: 'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3',
+  approval: 'M4 20v-1a6 6 0 0 1 11-3M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m1 11 2.5 2.5L22 15',
+  output: 'M12 3H4v18h8m-3-9h12m-5-5 5 5-5 5',
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {

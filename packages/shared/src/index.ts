@@ -1,3 +1,5 @@
+export * from './graph';
+
 export interface RuntimePolicy {
   mode: 'demo';
   externalCalls: false;

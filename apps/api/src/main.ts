@@ -16,6 +16,7 @@ class AppModule {}
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json', { limit: '2mb' });
   app.enableShutdownHooks();
   app.useStaticAssets(resolve(__dirname, '../../web/dist'));
   await app.listen(8080, '0.0.0.0');

@@ -75,6 +75,9 @@ export function WorkflowDialog({ value, close, saved }: {
           <h3 dir="auto">{value.name}</h3>
           <p dir="auto">{value.description || 'No description'}</p>
           <time dateTime={value.createdAt}>Created {new Date(value.createdAt).toLocaleString('en-US')}</time>
+          <div className="actions">
+            <a className="primary" href={`#workflows/${value.id}`}>Open editor <Icon name="arrow" /></a>
+          </div>
         </article>
       )}
     </dialog>
