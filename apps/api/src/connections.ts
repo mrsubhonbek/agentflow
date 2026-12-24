@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 
 @Injectable()
 export class Connections implements OnApplicationShutdown {
-  private readonly postgres = new Pool({
+  readonly postgres = new Pool({
     host: 'postgres',
     database: 'agentflow',
     user: 'agentflow',

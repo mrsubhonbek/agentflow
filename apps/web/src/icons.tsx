@@ -1,0 +1,39 @@
+const paths = {
+  dashboard: 'M3 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5H3z M14 3h6a1 1 0 0 1 1 1v9h-7z M3 13h7v8H4a1 1 0 0 1-1-1z M14 17h7v3a1 1 0 0 1-1 1h-6z',
+  flow: 'M3 3h6v6H3z M15 15h6v6h-6z M9 6h7a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h7',
+  plus: 'M5 12h14M12 5v14',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  next: 'm9 6 6 6-6 6',
+  close: 'M6 6l12 12M6 18 18 6',
+  date: 'M3 6q0-1 1-1h16q1 0 1 1v14H3z M7 3v4m10-4v4M3 10h18',
+  box: 'm12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5',
+  server: 'M4 4h16v6H4z M4 14h16v6H4z M7 7h1m-1 10h1',
+  data: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+  layers: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5M2 16l10 5 10-5',
+  spark: 'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v5m-2.5-2.5h5',
+  external: 'M6 18 18 6M7 6h11v11',
+};
+
+export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+export function Mark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 44 40" width="38" height="36">
+      <defs>
+        <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#b6a1ff" /><stop offset="1" stopColor="#7453fc" />
+        </linearGradient>
+      </defs>
+      <path fill="url(#ribbon)" d="M1 36 18 5a5 5 0 0 1 8 0l17 31H32L22 17l-7 13a11 11 0 0 1-10 6z" />
+      <path fill="#d3c8ff" d="M18 5a5 5 0 0 1 8 0l2 4q-5 0-8 6l-7 13Q9 36 1 36z" />
+      <path fill="#67e8ec" d="M17 36l4-7q2-4 7-4h13l-3 5q-3 6-8 6z" />
+    </svg>
+  );
+}

@@ -1,31 +1,202 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { HealthReport } from '@agentflow/shared';
+import type { HealthReport, Workflow } from '@agentflow/shared';
+import '@fontsource-variable/inter';
+import { Artwork } from './artwork.js';
+import { Icon, Mark } from './icons.js';
+import { WorkflowDialog } from './workflow-dialog.js';
 import './style.css';
 
+const currentPage = () => location.hash === '#workflows' ? 'Workflows' : 'Dashboard';
+const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
+const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+
+function Navigation({ dashboard }: { dashboard: boolean }) {
+  return (
+    <header>
+      <div className="container bar">
+        <a href="#dashboard" className="brand"><Mark />AgentFlow</a>
+        <nav aria-label="Main">
+          <a href="#dashboard" aria-current={dashboard ? 'page' : undefined}>
+            <Icon name="dashboard" />Dashboard
+          </a>
+          <a href="#workflows" aria-current={dashboard ? undefined : 'page'}>
+            <Icon name="flow" />Workflows
+          </a>
+        </nav>
+        <div className="environment">
+          <span className="workspace"><Icon name="box" />Local workspace</span>
+          <span className="demo">Demo mode</span>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function SystemStatus({ health }: { health: HealthReport | null | undefined }) {
+  const services = [
+    { name: 'API', icon: 'server', up: Boolean(health) },
+    { name: 'PostgreSQL', icon: 'data', up: health?.postgres },
+    { name: 'Redis', icon: 'layers', up: health?.redis },
+  ] as const;
+  return (
+    <section className="panel system">
+      <div className="panel-title">
+        <h2>System status</h2>
+        <a href="/api/health" target="_blank" rel="noreferrer">Health JSON <Icon name="external" size={16} /></a>
+      </div>
+      <ul>
+        {services.map(({ name, icon, up }) => (
+          <li key={name}>
+            <Icon name={icon} />{name}
+            <span className="indicator" data-up={health === undefined ? undefined : up}>
+              {health === undefined ? 'Checking' : up === undefined ? 'Unknown' : up ? 'Online' : 'Offline'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Empty({ dashboard }: { dashboard: boolean }) {
+  return (
+    <div className="empty">
+      <div className="empty-art"><Icon name="flow" size={26} /></div>
+      <h3>No workflows yet</h3>
+      <p>{dashboard
+        ? 'Your most recent workflows will appear here.'
+        : 'Create a workflow to start your local collection.'}</p>
+    </div>
+  );
+}
+
+function WorkflowList({ items, dashboard, open }: {
+  items: Workflow[];
+  dashboard: boolean;
+  open: (workflow: Workflow) => void;
+}) {
+  if (!items.length) return <Empty dashboard={dashboard} />;
+  return (
+    <ul className={dashboard ? 'recent' : 'collection'}>
+      {(dashboard ? items.slice(0, 4) : items).map(item => (
+        <li key={item.id}>
+          <button className="workflow" onClick={() => open(item)}>
+            <span className="tile"><Icon name="flow" size={21} /></span>
+            <strong dir="auto">{item.name}</strong>
+            {!dashboard && <span className="description" dir="auto">{item.description || 'No description'}</span>}
+            <time dateTime={item.createdAt}>{created.format(new Date(item.createdAt))}</time>
+            <Icon name="next" size={16} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function App() {
-  const [status, setStatus] = useState<HealthReport['status'] | 'checking'>('checking');
+  const [page, setPage] = useState(currentPage);
+  const [items, setItems] = useState<Workflow[] | null>();
+  const [health, setHealth] = useState<HealthReport | null>();
+  const [attempt, setAttempt] = useState(0);
+  const [dialog, setDialog] = useState<Workflow | 'new' | null>(null);
+  const dashboard = page === 'Dashboard';
 
   useEffect(() => {
-    fetch('/api/health')
-      .then(async (response) => {
-        const report: HealthReport = await response.json();
-        setStatus(response.ok ? report.status : 'unavailable');
-      })
-      .catch(() => setStatus('unavailable'));
+    function navigate() {
+      setPage(currentPage());
+      setDialog(null);
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
   }, []);
 
+  useEffect(() => {
+    document.title = `${page} · AgentFlow`;
+    const request = new AbortController();
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+    setItems(undefined);
+    setHealth(undefined);
+    fetch('/api/workflows', { signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const workflows: Workflow[] = await response.json();
+        if (!request.signal.aborted) setItems(workflows);
+      })
+      .catch(() => { if (!request.signal.aborted) setItems(null); });
+    if (dashboard) {
+      fetch('/api/health', { signal })
+        .then(async response => {
+          const report: HealthReport = await response.json();
+          if (!request.signal.aborted) setHealth(report);
+        })
+        .catch(() => { if (!request.signal.aborted) setHealth(null); });
+    }
+    return () => request.abort();
+  }, [page, dashboard, attempt]);
+
+  const create = (
+    <button className="primary" onClick={() => setDialog('new')}>
+      <Icon name="plus" size={19} />New workflow
+    </button>
+  );
+  const list = items && <WorkflowList items={items} dashboard={dashboard} open={setDialog} />;
   return (
-    <main>
-      <p>Local demo</p>
-      <h1>AgentFlow</h1>
-      <p role="status">
-        {status === 'checking' && 'Checking services…'}
-        {status === 'ok' && 'PostgreSQL and Redis connected.'}
-        {status === 'unavailable' && 'Services unavailable. Reload to check again.'}
-      </p>
-      <a href="/api/health">API health</a>
-    </main>
+    <>
+      <Navigation dashboard={dashboard} />
+      <main className="container">
+        <div className="page-title">
+          <h1>{page}</h1>
+          {dashboard
+            ? <span className="date"><Icon name="date" size={16} />{calendar.format(new Date())}</span>
+            : items && create}
+        </div>
+        {items === undefined ? <p role="status">Loading workflows…</p> : items === null ? (
+          <section className="panel empty" role="alert">
+            <h2>Can’t load workflows</h2>
+            <p>Check your local services and try again.</p>
+            <button className="secondary" onClick={() => setAttempt(attempt + 1)}>Retry</button>
+          </section>
+        ) : dashboard ? (
+          <>
+            <section className="hero">
+              <Artwork />
+              <div className="hero-copy">
+                <span className="eyebrow"><Icon name="spark" size={17} />{items.length ? 'Workspace overview' : 'Get started'}</span>
+                <h2>{items.length
+                  ? `${items.length} workflow${items.length === 1 ? '' : 's'}`
+                  : 'Create your first workflow'}</h2>
+                <p>{items.length
+                  ? 'Your workflows are saved in this local workspace.'
+                  : 'Start with a name and a description of what you want to automate.'}</p>
+                {create}
+              </div>
+            </section>
+            <div className="overview">
+              <section className="panel">
+                <div className="panel-title">
+                  <h2>Recent workflows</h2>
+                  <a href="#workflows">View all <Icon name="arrow" size={16} /></a>
+                </div>
+                {list}
+              </section>
+              <SystemStatus health={health} />
+            </div>
+          </>
+        ) : items.length ? list : <section className="panel blank">{list}</section>}
+      </main>
+      {dialog && (
+        <WorkflowDialog
+          value={dialog}
+          close={() => setDialog(null)}
+          saved={workflow => {
+            setItems(previous => [workflow, ...(previous ?? [])]);
+            setDialog(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 

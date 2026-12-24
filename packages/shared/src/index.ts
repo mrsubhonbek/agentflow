@@ -9,3 +9,33 @@ export interface HealthReport {
   redis: boolean;
   runtime: RuntimePolicy;
 }
+
+export interface WorkflowInput {
+  name: string;
+  description: string;
+}
+
+export interface Workflow extends WorkflowInput {
+  id: string;
+  createdAt: string;
+}
+
+export const nameLimit = 100;
+export const descriptionLimit = 500;
+
+export function parseWorkflow(body: unknown): WorkflowInput | { error: string } {
+  if (!body || typeof body !== 'object' || !('name' in body) || typeof body.name !== 'string') {
+    return { error: 'Enter a workflow name.' };
+  }
+  const name = body.name.trim();
+  const description = 'description' in body ? body.description : '';
+  if (!name) return { error: 'Enter a workflow name.' };
+  if (name.length > nameLimit || name.includes('\0')) {
+    return { error: `Use a valid name of up to ${nameLimit} characters.` };
+  }
+  if (typeof description !== 'string' || description.trim().length > descriptionLimit ||
+      description.includes('\0')) {
+    return { error: `Use a valid description of up to ${descriptionLimit} characters.` };
+  }
+  return { name, description: description.trim() };
+}

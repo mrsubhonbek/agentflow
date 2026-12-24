@@ -5,8 +5,13 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Connections } from './connections';
 import { HealthController } from './health.controller';
+import { WorkflowStore } from './workflow.store';
+import { WorkflowsController } from './workflows.controller';
 
-@Module({ controllers: [HealthController], providers: [Connections] })
+@Module({
+  controllers: [HealthController, WorkflowsController],
+  providers: [Connections, WorkflowStore],
+})
 class AppModule {}
 
 async function bootstrap() {

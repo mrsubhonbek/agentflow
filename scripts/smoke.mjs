@@ -27,6 +27,11 @@ assert.deepEqual(report, {
 });
 console.log('API health:', report);
 
+const workflows = await get('/api/workflows');
+assert.equal(workflows.status, 200);
+assert.ok(Array.isArray(await workflows.json()), 'Expected the saved workflow list');
+console.log('Workflow storage available');
+
 assert.match(compose('ps', '--status=running', '--services'), /^worker$/m);
 assert.match(compose('logs', '--no-color', 'worker'), /BullMQ worker connected/);
 console.log('Worker running and connected to Redis');
