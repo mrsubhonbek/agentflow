@@ -1,9 +1,10 @@
 import {
   BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
-import { approvalMask, validateWorkflow } from '@agentflow/engine';
-import type { Execution, ExecutionDetail, ExecutionEvent, WorkflowGraph } from '@agentflow/shared';
+import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
+import type { Execution, ExecutionDetail, ExecutionEvent, ModelPlan, WorkflowGraph } from '@agentflow/shared';
 import { Connections } from './connections';
+import { Models } from './models';
 
 // Installed after workflows, including on volumes created before live execution.
 export const executionSchema = `
@@ -42,10 +43,11 @@ export const executionSchema = `
   DROP INDEX IF EXISTS execution_node_phase;
 `;
 
-const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status`;
+const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status,
+  coalesce((models->>'live')::boolean,false) AS live`;
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
   node_id AS "nodeId", status, result, message FROM execution_events`;
-type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean };
+type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
 
 // Never modify the durable graph or checkpoints. Suppress a sensitive result
 // rather than passing its rendered request/output to the console or SSE.
@@ -67,7 +69,7 @@ function tracePreview(graph: WorkflowGraph) {
 
 @Injectable()
 export class ExecutionStore {
-  constructor(private readonly connections: Connections) {}
+  constructor(private readonly connections: Connections, private readonly models: Models) {}
 
   private async query<T extends object>(sql: string, values: unknown[] = []) {
     try {
@@ -77,11 +79,11 @@ export class ExecutionStore {
     }
   }
 
-  async create(id: string, rerun: boolean, expected?: WorkflowGraph) {
+  async create(id: string, rerun: boolean, expected?: WorkflowGraph, live = false) {
     // The trigger input and context settings are part of the persisted AF-03 graph.
     // Never use graph data from the request as a source of steps or prior decisions.
     const [snapshot] = rerun
-      ? await this.query<Snapshot>(`SELECT workflow_id AS "workflowId", name, graph, true AS matches
+      ? await this.query<Snapshot>(`SELECT workflow_id AS "workflowId", name, graph, models, true AS matches
           FROM executions WHERE id = $1`, [id])
       : await this.query<Snapshot>(`SELECT id AS "workflowId", name, graph,
           ($2::jsonb IS NULL OR graph = $2::jsonb) AS matches FROM workflows WHERE id = $1`,
@@ -90,16 +92,20 @@ export class ExecutionStore {
     if (!snapshot.matches) throw new ConflictException('Saved workflow changed. Reload before running.');
     const issues = validateWorkflow(snapshot.graph);
     if (issues.length) throw new BadRequestException({ message: 'Workflow is not runnable.', issues });
+    if (rerun && (Boolean(snapshot.models?.live) !== live || (live && !runtimePolicy.externalCalls))) {
+      throw new ConflictException('Rerun requires the original execution mode and explicit live consent.');
+    }
+    const models = rerun ? snapshot.models : await this.models.snapshot(snapshot.graph, live);
 
     // The queued row IS the outbox entry. No Redis operation in the HTTP request.
     const [created] = await this.query<Execution>(`
       WITH run AS (
-        INSERT INTO executions(workflow_id, name, graph, rerun_of) VALUES ($1, $2, $3, $4) RETURNING *
+        INSERT INTO executions(workflow_id, name, graph, rerun_of, models) VALUES ($1, $2, $3, $4, $5) RETURNING *
       ), initial AS (
         INSERT INTO execution_events(execution_id, seq, status) SELECT id, seq, status FROM run
       )
       SELECT ${summary} FROM run
-    `, [snapshot.workflowId, snapshot.name, JSON.stringify(snapshot.graph), rerun ? id : null]);
+    `, [snapshot.workflowId, snapshot.name, JSON.stringify(snapshot.graph), rerun ? id : null, models]);
     return created;
   }
 
@@ -109,7 +115,7 @@ export class ExecutionStore {
 
   async detail(id: string) {
     const [run] = await this.query<ExecutionDetail>(`
-      SELECT ${summary}, graph, (SELECT json_agg(e ORDER BY e.seq)
+      SELECT ${summary}, graph, models, (SELECT json_agg(e ORDER BY e.seq)
         FROM (${events} WHERE execution_id = $1) e) AS events
       FROM executions WHERE id = $1`, [id]);
     if (!run) throw new NotFoundException('Execution not found.');

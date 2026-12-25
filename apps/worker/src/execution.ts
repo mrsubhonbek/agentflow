@@ -1,10 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
-import { executeWorkflow } from '@agentflow/engine';
-import type { Decision, ExecutionStatus, StepResult, WorkflowGraph } from '@agentflow/shared';
+import { approvalMask, demoTask, executeWorkflow, openKey, runtimePolicy, streamModel } from '@agentflow/engine';
+import type { Decision, ExecutionStatus, ModelPlan, StepResult, WorkflowGraph } from '@agentflow/shared';
 
-type Pending = { graph: WorkflowGraph; attempts: number; status: 'queued' | 'running' };
-type Checkpoint = { node_id: string; status: string; result: StepResult | null; key: string | null };
+type Pending = { graph: WorkflowGraph; models: ModelPlan | null; attempts: number; status: 'queued' | 'running' };
+type Checkpoint = { node_id: string; status: string; result: StepResult | null; key: string | null; message: string | null };
 const maxAttempts = 3;
 
 export async function processExecution(client: PoolClient, id: string) {
@@ -14,13 +14,13 @@ export async function processExecution(client: PoolClient, id: string) {
   if (!lock.rows[0].acquired) return;
   const { rows: [run] } = await client.query<Pending>(`
     UPDATE executions SET attempts = attempts + 1
-    WHERE id = $1 AND status IN ('queued','running') RETURNING graph, attempts, status`, [id]);
+    WHERE id = $1 AND status IN ('queued','running') RETURNING graph, models, attempts, status`, [id]);
   if (!run) return;
 
   // Serialize only commits, not the independent tasks. Each event and its run
   // version become visible in the same statement, in gap-free cursor order.
   let writes = Promise.resolve();
-  function record(status: ExecutionStatus | StepResult['status'], nodeId?: string, result?: StepResult, message?: string) {
+  function record(status: ExecutionStatus | StepResult['status'] | 'delta', nodeId?: string, result?: StepResult, message?: string) {
     writes = writes.then(async () => {
       await client.query(`
         WITH changed AS (
@@ -38,13 +38,17 @@ export async function processExecution(client: PoolClient, id: string) {
   // run back in queued; the guarded final write above cannot erase that wakeup.
   if (run.status === 'queued') await record('running');
   const { rows } = await client.query<Checkpoint>(`
-    SELECT node_id, status, result, approval->>'key' AS key FROM execution_events
+    SELECT node_id, status, result, message, approval->>'key' AS key FROM execution_events
     WHERE execution_id = $1 AND node_id IS NOT NULL ORDER BY seq`, [id]);
   const started = new Set<string>();
   const checkpoints = new Map<string, StepResult>();
   const decisions = new Map<string, Decision>();
+  const streamed = new Map<string, number>();
   for (const row of rows) {
     if (row.status === 'running') started.add(row.node_id);
+    if (row.status === 'delta' && row.message) {
+      streamed.set(row.node_id, (streamed.get(row.node_id) ?? 0) + row.message.length);
+    }
     if (row.result) checkpoints.set(row.node_id, row.result);
     if (row.key && (row.status === 'approved' || row.status === 'rejected')) decisions.set(row.key, row.status);
   }
@@ -58,16 +62,45 @@ export async function processExecution(client: PoolClient, id: string) {
         : { nodeId, status: 'blocked' };
       await record(step.status, nodeId, step);
     }
-    await record('failed', undefined, undefined, 'Demo recovery limit reached.');
+    await record('failed', undefined, undefined, 'Execution recovery limit reached.');
     return;
   }
 
+  const models = run.models ?? undefined;
+  const mask = approvalMask(run.graph);
   const result = await executeWorkflow(run.graph, {
-    checkpoints, approvals: { executionId: id, decisions },
+    checkpoints, approvals: { executionId: id, decisions }, models,
     async onStart(nodeId) {
       if (!started.has(nodeId)) await record('running', nodeId);
       // Simulated service latency belongs to the offline Demo, not the browser.
-      await delay(350);
+      if (!models?.live) await delay(350);
+    },
+    async executeTask(task) {
+      const { id: nodeId, type } = task.node;
+      if (type === 'mcp') return demoTask(task);
+      const binding = models && Object.hasOwn(models.bindings, nodeId) ? models.bindings[nodeId] : undefined;
+      const emit = (text: string) => record('delta', nodeId, undefined, text);
+      if (!models?.live) {
+        const output = demoTask(task, binding?.system);
+        const remaining = mask(output.text).slice(streamed.get(nodeId) ?? 0);
+        for (const chunk of remaining.match(/.{1,64}/gsu) ?? []) {
+          await emit(chunk);
+          await delay(60);
+        }
+        return output;
+      }
+      // The durable 'running' event precedes the HTTP request. After a crash
+      // its outcome may be unknown, so fail closed rather than paying twice.
+      if (started.has(nodeId) || !binding || !runtimePolicy.externalCalls) throw new Error('Model unavailable.');
+      let key = '';
+      if (binding.kind !== 'ollama') {
+        const { rows: [credential] } = await client.query<{ encrypted: Buffer }>(`
+          SELECT encrypted FROM ai_providers WHERE id=$1 AND revision=$2 AND kind=$3 AND destination=$4`,
+        [binding.providerId, binding.revision, binding.kind, binding.endpoint]);
+        if (!credential || !binding.revision) throw new Error('Credential unavailable.');
+        key = openKey(credential.encrypted, binding.revision);
+      }
+      return { simulated: false, text: await streamModel(binding, task, key, emit) };
     },
     onResult: step => record(step.status, step.nodeId, step),
   });

@@ -1,4 +1,4 @@
-import { blockLabelLimit, blocks, configLimit, type GraphEdge } from '@agentflow/shared';
+import { blockLabelLimit, blocks, configLimit, type Catalog, type GraphEdge } from '@agentflow/shared';
 import { Icon } from '../icons.js';
 import { portName } from './blocks.js';
 import { canConnect, type CanvasNode, type EditorState } from './store.js';
@@ -38,7 +38,7 @@ function Dependencies({ node, state }: { node: CanvasNode; state: EditorState })
   );
 }
 
-export function Inspector({ state }: { state: EditorState }) {
+export function Inspector({ state, catalog }: { state: EditorState; catalog?: Catalog | null }) {
   const { nodes, edges, update, removeNode, removeEdge } = state;
   const node = nodes.find(n => n.selected);
   const edge = edges.find(e => e.selected);
@@ -65,6 +65,8 @@ export function Inspector({ state }: { state: EditorState }) {
   }
   const { data, id, type } = node;
   const spec = blocks[type];
+  const binding = type === 'agent' ? 'agentId' : type === 'llm' ? 'providerId' : undefined;
+  const options = type === 'agent' ? catalog?.agents : catalog?.providers;
   function configure(key: string, value: string) {
     update(id, { ...data, config: { ...data.config, [key]: value } });
   }
@@ -75,6 +77,25 @@ export function Inspector({ state }: { state: EditorState }) {
         <input required value={data.label} maxLength={blockLabelLimit}
           onChange={event => update(id, { ...data, label: event.target.value })} />
       </label>
+      {binding && <>
+        <label>{type === 'agent' ? 'Agent configuration' : 'AI provider & model'}
+          <select disabled={!catalog} value={data.config[binding] ?? ''} onChange={event => {
+            const config = { ...data.config };
+            if (event.target.value) config[binding] = event.target.value;
+            else delete config[binding];
+            update(id, { ...data, config });
+          }}>
+            <option value="">Unbound · Demo only</option>
+            {data.config[binding] && !options?.some(o => o.id === data.config[binding]) &&
+              <option value={data.config[binding]}>Unavailable configuration</option>}
+            {options?.map(o => <option key={o.id} value={o.id}>{o.name}{'model' in o && ` · ${o.model}`}</option>)}
+          </select>
+        </label>
+        {catalog === null && <p role="alert">Could not load model settings.</p>}
+        <a className="config-link" href={type === 'agent' ? '#agents' : '#providers'}>
+          Manage {type === 'agent' ? 'Agents' : 'AI Providers'} →
+        </a>
+      </>}
       {Object.entries(spec.fields).map(([key, title]) => (
         <label key={key}>{title}
           {key === 'strategy' ? (

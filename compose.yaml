@@ -34,13 +34,16 @@ services:
     networks: [backend]
     environment:
       POSTGRES_DB: agentflow
-    # Generate credentials inside Docker. Only the application password is shared.
+    # Persist key material outside the database, including on AF-06 upgrades.
     entrypoint:
       - /bin/sh
       - -ec
       - |
         if [ ! -s /run/agentflow/db-password ]; then
           cat /proc/sys/kernel/random/uuid > /run/agentflow/db-password
+        fi
+        if [ ! -e /run/agentflow/model-key ]; then
+          head -c 32 /dev/urandom > /run/agentflow/model-key
         fi
         export POSTGRES_PASSWORD="$$(cat /proc/sys/kernel/random/uuid)"
         exec docker-entrypoint.sh postgres

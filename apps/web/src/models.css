@@ -1,0 +1,48 @@
+.bar nav { gap: clamp(8px, 1.2vw, 18px); white-space: nowrap; }
+.bar .workspace { display: none; }
+.models .page-title { margin-bottom: 12px; flex-wrap: wrap; gap: 12px; }
+.models p, .models small { color: var(--muted); line-height: 1.55; }
+.models [role=alert] { color: #ff9aab; margin-top: 12px; }
+.models [role=status] { color: var(--mint); margin: 12px 0; }
+.models .mode-note, .model-grid article > div, .model-form footer { display: flex; align-items: center; gap: 12px; }
+.models .mode-note { color: var(--accent); margin: 18px 0 24px; font-size: 13px; }
+.models svg { flex-shrink: 0; }
+.model-form, .model-grid article { padding: 24px; overflow-wrap: anywhere; }
+.model-form { max-width: 650px; }
+.model-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.model-form select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 11px 13px;
+  border: 1px solid #363846;
+  border-radius: 9px;
+  background: #0c0d13;
+  color: inherit;
+  font: inherit;
+}
+.model-form p { margin-top: 10px; font-size: 13px; }
+.model-form footer { justify-content: flex-end; margin-top: 22px; }
+.model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr)); gap: 16px; }
+.model-grid article { min-width: 0; }
+.model-grid article p { margin: 14px 0 8px; }
+.model-grid .secondary { margin-left: auto; min-height: 34px; }
+.model-grid .instructions { white-space: pre-wrap; max-height: 180px; overflow: auto; color: var(--text); }
+.model-grid small { color: var(--accent); }
+.inspector .config-link { color: var(--accent); font-size: 12px; display: inline-block; margin-top: 8px; }
+.editor-bar .live-button { color: #ffcf84; }
+.executions .output-stream { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; margin: 12px 0; }
+@media (max-width: 1180px) {
+  .bar nav svg { display: none; }
+}
+@media (max-width: 970px) {
+  .bar { flex-wrap: wrap; padding-top: 14px; }
+  .bar nav { order: 1; flex-basis: 100%; margin: 0; height: 48px; justify-content: space-between; gap: 0; }
+}
+@media (max-width: 620px) {
+  .bar nav { display: grid; grid-template-columns: repeat(3, 1fr); height: 82px; font-size: 13px; }
+  .bar nav a { justify-content: center; padding: 0; }
+  .model-form, .model-grid article { padding: 16px; }
+  .model-form select { font-size: 16px; }
+  .editor-bar { gap: 7px; }
+}

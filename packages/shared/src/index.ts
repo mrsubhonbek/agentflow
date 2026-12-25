@@ -1,10 +1,8 @@
 export * from './graph';
 export * from './execution';
+export * from './models';
 
-export interface RuntimePolicy {
-  mode: 'demo';
-  externalCalls: false;
-}
+export type RuntimePolicy = { mode: 'demo'; externalCalls: false } | { mode: 'live'; externalCalls: true };
 
 export interface HealthReport {
   status: 'ok' | 'unavailable';

@@ -70,8 +70,17 @@ export function parseGraph(value: unknown): WorkflowGraph | GraphError {
     }
     const type = node.type as BlockType;
     const data = node.data;
+    const fields = Object.keys(blocks[type].fields);
+    const binding = type === 'agent' ? 'agentId' : type === 'llm' ? 'providerId' : undefined;
+    const config = (data as BlockData | null)?.config;
+    if (binding && config && Object.hasOwn(config, binding)) {
+      if (typeof config[binding] !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(config[binding])) {
+        return { error: 'Invalid model configuration reference.', nodeId: node.id };
+      }
+      fields.push(binding);
+    }
     if (!exact(data, ['label', 'config']) || !text(data.label, blockLabelLimit) || !data.label.trim() ||
-        !exact(data.config, Object.keys(blocks[type].fields)) ||
+        !exact(data.config, fields) ||
         !Object.values(data.config).every(field => text(field, configLimit)) ||
         (type === 'merge' && !['all', 'any'].includes(String(data.config.strategy)))) {
       return { error: 'Check block names and settings. Do not include credentials.', nodeId: node.id };

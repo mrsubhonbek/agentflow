@@ -1,4 +1,4 @@
-import type { Decision, GraphNode, RunContext, StepResult, Value } from '@agentflow/shared';
+import type { Decision, GraphNode, ModelPlan, RunContext, StepResult, Value } from '@agentflow/shared';
 export type { RunContext, StepResult, Value } from '@agentflow/shared';
 
 export type ValidationIssue = {
@@ -13,6 +13,7 @@ export type RunOptions = {
   context?: RunContext;
   // Only for Agent, LLM and MCP tasks. Routing and approval are always engine-owned.
   executeTask?: (task: Task) => Value | Promise<Value>;
+  models?: ModelPlan;
   // Trusted worker checkpoints for this exact snapshot, never supplied by a launch request.
   checkpoints?: ReadonlyMap<string, StepResult>;
   approvals?: { executionId: string; decisions: ReadonlyMap<string, Decision> };

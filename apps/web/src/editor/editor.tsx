@@ -6,6 +6,7 @@ import { useStore } from 'zustand';
 import { isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
+import { useCatalog } from '../models.js';
 import { nodeTypes, Palette } from './blocks.js';
 import { Inspector } from './inspector.js';
 import { canConnect, createEditor, graphOf, type EditorState } from './store.js';
@@ -29,6 +30,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   const [failure, setFailure] = useState<LaunchError & { snapshot: string }>();
   const [executionId, setExecutionId] = useState<string | undefined>(() => history.state?.executionId);
   const [starting, setStarting] = useState(false);
+  const { catalog } = useCatalog();
   const { run, notice, reconnect, missing } = useExecution(executionId);
   const log = useRef<HTMLUListElement>(null);
   const [drawer, setDrawer] = useState<'blocks' | 'inspector' | null>(null);
@@ -80,11 +82,12 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, saving, unsaved]);
 
-  async function start() {
+  async function start(live = false) {
+    if (live && !window.confirm('Send input and context to live model providers? This may incur charges.')) return;
     setStarting(true);
     setFailure(undefined);
     const origin = location.href;
-    const result = await launch(workflow.id, graph);
+    const result = await launch(workflow.id, graph, live);
     setStarting(false);
     if (location.href !== origin) return;
     if ('id' in result) {
@@ -139,15 +142,17 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
           <Icon name="back" /><span>Workflows</span>
         </a>
         <h1 title={workflow.name} dir="auto">{workflow.name}</h1>
-        <span className="demo">Demo mode</span>
+        <span className="demo">{run?.live ? 'Live run' : 'Demo mode'}</span>
         <span className="save-state">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
         <a href="#executions" className="back" aria-label="Executions"><Icon name="history" /><span>Executions</span></a>
         <button className="secondary" disabled={saving || !dirty} onClick={save}>
           <Icon name="save" />{saving ? 'Saving…' : 'Save'}
         </button>
-        <button className="primary" disabled={saving || dirty || active} onClick={start}
+        {catalog?.live && nodes.some(n => n.type === 'agent' || n.type === 'llm') &&
+          <button className="secondary live-button" disabled={saving || dirty || active} onClick={() => start(true)}>Run live</button>}
+        <button className="primary" disabled={saving || dirty || active} onClick={() => start()}
           title={dirty ? 'Save changes before running' : 'Run saved workflow in Demo mode'}>
-          <Icon name="play" />{starting ? 'Starting…' : active ? 'Live' : 'Run'}
+          <Icon name="play" />{starting ? 'Starting…' : active ? 'Running' : catalog?.live ? 'Demo' : 'Run'}
         </button>
       </header>
       <div className="mobile-tabs">
@@ -183,7 +188,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
       </section>
       <aside className="inspector">
         <h2><Icon name="settings" />Inspector</h2>
-        <Inspector state={state} />
+        <Inspector state={state} catalog={catalog} />
       </aside>
       <section className="console" aria-label="Editor console">
         <div>
@@ -199,7 +204,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
             <li key={event.seq} data-status={event.status}>
               <time>{new Date(event.at).toLocaleTimeString('en-GB')}</time>
               <b>{event.status}</b>
-              <span>{event.nodeId ? labels.get(event.nodeId) : 'Demo run'} {eventText(event)}</span>
+              <span>{event.nodeId ? labels.get(event.nodeId) : run.live ? 'Live run' : 'Demo run'} {eventText(event)}</span>
             </li>
           ))}
         </ul>}

@@ -1,12 +1,22 @@
 import { expect, test } from 'vitest';
 import { canResume, type ExecutionDetail, type ExecutionEvent } from '@agentflow/shared';
-import { appendEvent, stepEvents } from '../src/execution.js';
+import { appendEvent, eventText, stepEvents } from '../src/execution.js';
 
 const initial: ExecutionDetail = {
   id: 'run', workflowId: 'workflow', createdAt: '', name: 'Reports', rerunOf: null,
   status: 'running', graph: { nodes: [], edges: [] },
   events: [{ seq: 1, at: '', status: 'queued', nodeId: null }, { seq: 2, at: '', status: 'running', nodeId: null }],
 };
+
+test('partial model output replays once without replacing the running node status', () => {
+  const start = appendEvent(initial, { seq: 3, at: '', status: 'running', nodeId: 'ask' });
+  const delta: ExecutionEvent = { seq: 4, at: '', status: 'delta', nodeId: 'ask', message: 'Hello' };
+  const run = appendEvent(start, delta);
+  expect(eventText(delta)).toBe('Hello');
+  expect(appendEvent(run, delta)).toBe(run);
+  expect(stepEvents(run).get('ask')?.status).toBe('running');
+  expect(run.status).toBe('running');
+});
 
 test('replay ignores duplicate IDs, rejects gaps and only run events close the stream', () => {
   const event: ExecutionEvent = { seq: 3, at: '', nodeId: 'out', status: 'running' };

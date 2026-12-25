@@ -1,12 +1,13 @@
 import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { approvalFor, approvalText } from '@agentflow/engine';
-import type { Approval, ApprovalEntry, Decision, StepResult, WorkflowGraph } from '@agentflow/shared';
+import type { Approval, ApprovalEntry, Decision, ModelPlan, StepResult, WorkflowGraph } from '@agentflow/shared';
 import { Connections } from './connections';
 
 type RequestRow = {
   id: string;
   name: string;
   graph: WorkflowGraph;
+  models: ModelPlan | null;
   waiting: Extract<StepResult, { status: 'waiting' }>;
   requested: Date;
   decisions: { approval: Approval; status: Decision; at: string }[];
@@ -21,7 +22,7 @@ export class ApprovalStore {
   // Never look up the mutable workflow or accept action parameters from the client.
   async list(id?: string, nodeId?: string): Promise<ApprovalEntry[]> {
     const { rows } = await this.connections.postgres.query<RequestRow>(`
-      SELECT x.id, x.name, x.graph, w.result AS waiting, w.at AS requested,
+      SELECT x.id, x.name, x.graph, x.models, w.result AS waiting, w.at AS requested,
         x.status IN ('waiting','queued','running') AND NOT EXISTS (
           SELECT 1 FROM execution_events t WHERE t.execution_id=x.id AND t.node_id=w.node_id
             AND t.status IN ('completed','failed','skipped')
@@ -42,7 +43,7 @@ export class ApprovalStore {
         entries.push({ ...base, ...approval, decision: status, decidedAt: at });
       }
       if (!row.pending) continue;
-      const current = approvalFor(row.id, row.graph, row.waiting);
+      const current = approvalFor(row.id, row.graph, row.waiting, row.models ?? undefined);
       if (!row.decisions.some(d => d.approval.key === current.key)) {
         entries.push({ ...base, ...current, decision: null, decidedAt: null });
       }

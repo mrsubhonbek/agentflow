@@ -9,9 +9,11 @@ import './style.css';
 import { Editor } from './editor/editor.js';
 import { Executions } from './executions.js';
 import { Approvals } from './approvals.js';
+import { Settings } from './models.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' :
+    location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
     /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
 const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
@@ -28,6 +30,12 @@ function Navigation({ page }: { page: string }) {
           <a href="#workflows" aria-current={page === 'Workflows' ? 'page' : undefined}>
             <Icon name="flow" />Workflows
           </a>
+          <a href="#agents" aria-current={page === 'Agents' ? 'page' : undefined}>
+            <Icon name="agent" />Agents
+          </a>
+          <a href="#providers" aria-current={page === 'AI Providers' ? 'page' : undefined}>
+            <Icon name="llm" />AI Providers
+          </a>
           <a href="#executions" aria-current={page.startsWith('#executions') ? 'page' : undefined}>
             <Icon name="history" />Executions
           </a>
@@ -37,7 +45,7 @@ function Navigation({ page }: { page: string }) {
         </nav>
         <div className="environment">
           <span className="workspace"><Icon name="box" />Local workspace</span>
-          <span className="demo">Demo mode</span>
+          <span className="demo">Demo by default</span>
         </div>
       </div>
     </header>
@@ -119,7 +127,8 @@ function App() {
   const dashboard = page === 'Dashboard';
   const executions = page.startsWith('#executions');
   const approvals = page.startsWith('#approvals');
-  const editor = !dashboard && !executions && !approvals && page !== 'Workflows';
+  const settings = page === 'Agents' || page === 'AI Providers';
+  const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows';
   const unsaved = useRef(false);
 
   useEffect(() => {
@@ -140,7 +149,7 @@ function App() {
   useEffect(() => {
     if (editor) return;
     document.title = `${executions ? 'Executions' : approvals ? 'Approvals' : page} · AgentFlow`;
-    if (executions || approvals) return;
+    if (executions || approvals || settings) return;
     const request = new AbortController();
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
     setItems(undefined);
@@ -161,10 +170,11 @@ function App() {
         .catch(() => { if (!request.signal.aborted) setHealth(null); });
     }
     return () => request.abort();
-  }, [page, dashboard, editor, executions, approvals, attempt]);
+  }, [page, dashboard, editor, executions, approvals, settings, attempt]);
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
   const navigation = <Navigation page={page} />;
+  if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
   if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} /></>;
   if (approvals) return <>{navigation}<Approvals key={page} id={page.split('/')[1]} /></>;
 

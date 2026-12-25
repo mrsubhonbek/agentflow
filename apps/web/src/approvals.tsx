@@ -18,7 +18,7 @@ function Request({ item }: { item: ApprovalEntry }) {
       <p className="request-question">{item.request.trim() || 'Allow the following actions?'}</p>
       <div className="request-data">
         <div>
-          <h4>Protected actions · Demo</h4>
+          <h4>Protected actions</h4>
           {item.actions.map(action => (
             <section key={`${action.id}-${action.port}`}>
               <strong><Icon name={action.type} size={16} />{blocks[action.type].title} · {action.label}</strong>

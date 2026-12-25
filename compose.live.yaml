@@ -1,0 +1,10 @@
+# Explicit operator opt-in. The default worker has only the internal network.
+services:
+  api:
+    environment: &model-settings
+      AGENTFLOW_LIVE: "1"
+      AGENTFLOW_OLLAMA_ORIGIN: ${AGENTFLOW_OLLAMA_ORIGIN:-}
+      AGENTFLOW_COMPATIBLE_BASE: ${AGENTFLOW_COMPATIBLE_BASE:-}
+  worker:
+    networks: [default]
+    environment: *model-settings

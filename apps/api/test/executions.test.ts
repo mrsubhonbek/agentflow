@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { Connections } from '../src/connections';
 import { ExecutionStore } from '../src/execution.store';
+import { Models } from '../src/models';
 import { ExecutionsController } from '../src/executions.controller';
 
 const draft = {
@@ -12,7 +13,7 @@ const json = 'application/json';
 function controller(matches = true) {
   const query = vi.fn(async () => ({ rows: [{ graph: draft, matches }] }));
   const connections = { postgres: { query } } as unknown as Connections;
-  return { api: new ExecutionsController(new ExecutionStore(connections)), query };
+  return { api: new ExecutionsController(new ExecutionStore(connections, new Models(connections))), query };
 }
 
 test('preflight rejects a stored draft before any insert, with a block-specific issue', async () => {

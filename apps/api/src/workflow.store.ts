@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ServiceUnavailableException, type OnModu
 import type { Workflow, WorkflowGraph, WorkflowInput } from '@agentflow/shared';
 import { Connections } from './connections';
 import { executionSchema } from './execution.store';
+import { modelSchema } from './models';
 
 const columns = 'id, name, description, created_at AS "createdAt"';
 type WorkflowRow = Omit<Workflow, 'createdAt'> & { createdAt: Date; graph?: WorkflowGraph };
@@ -25,6 +26,7 @@ export class WorkflowStore implements OnModuleInit {
       NOT NULL DEFAULT '{"nodes":[],"edges":[]}'::jsonb
     `);
     await this.connections.postgres.query(executionSchema);
+    await this.connections.postgres.query(modelSchema);
   }
 
   list() {

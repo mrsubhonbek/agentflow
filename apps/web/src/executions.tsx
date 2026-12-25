@@ -42,7 +42,7 @@ function History() {
             <li key={run.id}>
               <a className="run-row" href={`#executions/${run.id}`}>
                 <span className="tile"><Icon name={run.rerunOf ? 'history' : 'play'} /></span>
-                <div><strong>{run.name}</strong><small>{run.rerunOf ? 'Rerun' : 'Demo'} · {run.id.slice(0, 8)}</small></div>
+                <div><strong>{run.name}</strong><small>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {run.id.slice(0, 8)}</small></div>
                 <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
                 <span className="run-status" data-status={run.status}>{run.status}</span>
                 <Icon name="next" size={16} />
@@ -65,9 +65,10 @@ function Detail({ id }: { id: string }) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   async function rerun() {
+    if (run?.live && !window.confirm('Run this snapshot with live providers again? This may incur charges.')) return;
     setStarting(true);
     setError('');
-    const result = await launch(id);
+    const result = await launch(id, undefined, run?.live);
     if ('id' in result) {
       if (location.hash === `#executions/${id}`) location.hash = `executions/${result.id}`;
     } else setError(result.message);
@@ -76,6 +77,10 @@ function Detail({ id }: { id: string }) {
   const connection = <p role="status">{notice || 'Loading execution…'} {reconnect && <button onClick={reconnect}>Retry</button>}</p>;
   if (!run) return connection;
   const steps = stepEvents(run);
+  const streams = new Map<string, string>();
+  for (const e of run.events) {
+    if (e.status === 'delta') streams.set(e.nodeId, (streams.get(e.nodeId) ?? '') + e.message);
+  }
   const byId = new Map(run.graph.nodes.map(node => [node.id, node]));
   const ordered = [...steps.keys(), ...run.graph.nodes.filter(node => !steps.has(node.id)).map(node => node.id)];
   const last = run.events.at(-1);
@@ -90,6 +95,7 @@ function Detail({ id }: { id: string }) {
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="run-meta">
+        <span>{run.live ? 'Live models' : 'Demo'}</span>
         <span className="run-status" data-status={run.status}>{run.status}</span>
         <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
         <code>{run.id.slice(0, 8)}</code>
@@ -97,6 +103,8 @@ function Detail({ id }: { id: string }) {
         <a href={`#workflows/${run.workflowId}`}>Open workflow <Icon name="external" size={14} /></a>
       </div>
       {notice && connection}
+      {[...streams].map(([id, text]) => steps.get(id)?.status === 'running' &&
+        <section className="panel output-stream" key={id}><h3>{byId.get(id)?.data.label} · Streaming</h3>{text}</section>)}
       {run.status === 'waiting' && <p className="waiting-note">Waiting for human approval.
         {' '}<a href={`#approvals/${id}`}>Review requests →</a></p>}
       {run.events.filter(event => event.status === 'approved' || event.status === 'rejected').map(event => (
@@ -125,6 +133,8 @@ function Detail({ id }: { id: string }) {
               </summary>
               <section>
                 <h3>Snapshot settings</h3><pre>{JSON.stringify(node.data.config, null, 2)}</pre>
+                {run.models && Object.hasOwn(run.models.bindings, nodeId) &&
+                  <pre>{JSON.stringify(run.models.bindings[nodeId], null, 2)}</pre>}
                 {result && <><h3>Result</h3><pre>{JSON.stringify(result, null, 2)}</pre></>}
               </section>
             </details>

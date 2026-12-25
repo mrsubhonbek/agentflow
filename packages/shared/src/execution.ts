@@ -1,4 +1,5 @@
 import type { BlockType, WorkflowGraph } from './graph';
+import type { ModelPlan } from './models';
 
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 export type RunContext = Record<string, Value>;
@@ -30,6 +31,7 @@ export type StepResult = { nodeId: string } & (
 export type ExecutionStatus = 'queued' | 'running' | 'completed' | 'failed' | 'waiting';
 export type ExecutionEvent = { seq: number; at: string } & (
   | { status: ExecutionStatus; nodeId: null; message?: string | null }
+  | { status: 'delta'; nodeId: string; message: string; result?: null }
   | { status: 'running' | StepResult['status'] | Decision; nodeId: string; result?: StepResult | null }
 );
 
@@ -40,8 +42,9 @@ export type Execution = {
   rerunOf: string | null;
   createdAt: string;
   status: ExecutionStatus;
+  live?: boolean;
 };
-export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[] };
+export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[]; models?: ModelPlan | null };
 
 export function isActive(status: ExecutionStatus) {
   return status === 'queued' || status === 'running';

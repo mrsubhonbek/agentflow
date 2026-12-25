@@ -12,10 +12,12 @@ function requestGraph(body: unknown, mime?: string, rerun = false) {
     throw new UnsupportedMediaTypeException('Send JSON.');
   }
   if (body && typeof body === 'object' && !Array.isArray(body)) {
-    if (!Object.keys(body).length) return;
-    if (!rerun && 'graph' in body && Object.keys(body).length === 1) {
+    const live = 'live' in body && body.live === true;
+    const keys = Object.keys(body).filter(key => key !== 'live' || !live);
+    if (!keys.length) return { live, graph: undefined };
+    if (!rerun && 'graph' in body && keys.length === 1) {
       const graph = parseGraph(body.graph);
-      if (!('error' in graph)) return graph;
+      if (!('error' in graph)) return { live, graph };
     }
   }
   throw new BadRequestException('Invalid execution request.');
@@ -27,13 +29,14 @@ export class ExecutionsController {
 
   @Post('workflows/:id/executions')
   start(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('content-type') mime?: string) {
-    return this.store.create(id, false, requestGraph(body, mime));
+    const { live, graph } = requestGraph(body, mime);
+    return this.store.create(id, false, graph, live);
   }
 
   @Post('executions/:id/rerun')
   rerun(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('content-type') mime?: string) {
-    requestGraph(body, mime, true);
-    return this.store.create(id, true);
+    const { live } = requestGraph(body, mime, true);
+    return this.store.create(id, true, undefined, live);
   }
 
   @Get('executions')

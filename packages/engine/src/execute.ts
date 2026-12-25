@@ -12,12 +12,12 @@ function sample(text: string): Value {
   }
 }
 
-function demoTask({ node, input, context }: Task): Value {
+export function demoTask({ node, input, context }: Task, system?: string) {
   const { config } = node.data;
   const prompt = config.instructions ?? config.prompt ?? config.tool;
   return {
     simulated: true,
-    text: `[Demo: simulated ${blocks[node.type].title}] ${render(prompt, input, context)}`,
+    text: `[Demo: simulated ${blocks[node.type].title}] ${system ? `${system}\n` : ''}${render(prompt, input, context)}`,
   };
 }
 
@@ -51,9 +51,15 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext, o
   // A persistence error must interrupt delivery, not turn into a failed Demo task.
   await options.onStart?.(nodeId);
   try {
+    if (options.models?.live && (type === 'agent' || type === 'llm') && !options.executeTask) {
+      throw new Error('Missing live executor.');
+    }
     return await perform(step, active, initial, options.executeTask ?? demoTask);
   } catch {
-    return { nodeId, status: 'failed', message: 'Block execution failed.' };
+    const model = options.models?.live && (type === 'agent' || type === 'llm');
+    return { nodeId, status: 'failed', message: model
+      ? 'Model request failed or was interrupted. Check the provider before retrying.'
+      : 'Block execution failed.' };
   }
 }
 
@@ -112,7 +118,7 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
       let finished = await runStep(step, results, initial, recheck ? { ...hooks, onStart: undefined } : hooks);
       if (finished.status === 'waiting' && approvals) {
         const { executionId, graph, decisions } = approvals;
-        const decision = decisions.get(approvalFor(executionId, graph, finished).key);
+        const decision = decisions.get(approvalFor(executionId, graph, finished, hooks.models).key);
         const { nodeId, input, context } = finished;
         if (decision === 'approved') finished = { nodeId, status: 'completed', output: input, context };
         if (decision === 'rejected') finished = { nodeId, status: 'failed', message: 'Rejected by reviewer.' };

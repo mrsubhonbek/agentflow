@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { ApprovalStore } from '../src/approval.store';
 import { ApprovalsController } from '../src/approvals.controller';
 import { ExecutionStore } from '../src/execution.store';
+import { Models } from '../src/models';
 import type { Connections } from '../src/connections';
 
 const key = 'a'.repeat(64);
@@ -52,7 +53,8 @@ test('detail and SSE conceal sensitive checkpoint data and interpolated text, no
     { seq: 2, at: '', status: 'waiting' as const, nodeId: null },
   ];
   const query = vi.fn(async () => ({ rows: [{ graph: structuredClone(graph), events, seq: 2, status: 'waiting' }] }));
-  const store = new ExecutionStore({ postgres: { query } } as unknown as Connections);
+  const connections = { postgres: { query } } as unknown as Connections;
+  const store = new ExecutionStore(connections, new Models(connections));
   const detail = await store.detail('run');
   expect(JSON.stringify(detail)).not.toContain('do-not-show');
   const cursor = await store.cursor('run', 0);

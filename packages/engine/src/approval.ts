@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { containsCredential, type Approval, type RunContext, type StepResult, type Value, type WorkflowGraph } from '@agentflow/shared';
+import { containsCredential, type Approval, type ModelPlan, type RunContext, type StepResult, type Value, type WorkflowGraph } from '@agentflow/shared';
 import { render } from './condition';
 
 type Waiting = Extract<StepResult, { status: 'waiting' }>;
@@ -55,13 +55,17 @@ function redact(value: Value, mask: (text: string) => string): Value {
 
 // The same descriptor is used for preview, the server's one-shot decision and
 // the worker's final check. The identity covers unredacted data, not UI labels.
-export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Waiting): Approval {
+export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Waiting, models?: ModelPlan): Approval {
   const gate = graph.nodes.find(n => n.id === wait.nodeId && n.type === 'approval');
   if (!gate) throw new Error('Missing approval gate.');
   const byId = new Map(graph.nodes.map(node => [node.id, node]));
   const targets = graph.edges.filter(edge => edge.source === gate.id).map(edge => {
     const node = byId.get(edge.target)!;
-    const config = node.data.config;
+    const binding = models && Object.hasOwn(models.bindings, node.id) ? models.bindings[node.id] : undefined;
+    const config = binding ? {
+      ...node.data.config, mode: models?.live ? 'Live' : 'Demo', provider: binding.provider,
+      kind: binding.kind, model: binding.model, system: binding.system ?? '', destination: binding.endpoint ?? 'Offline',
+    } : node.data.config;
     const parameters = (input: Value, context: RunContext) => Object.fromEntries(
       Object.entries(config).map(([name, value]) => [
         name, ['instructions', 'prompt', 'tool', 'template', 'request'].includes(name)
@@ -72,6 +76,7 @@ export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Wai
   }).sort((a, b) => `${a.id}:${a.port}`.localeCompare(`${b.id}:${b.port}`));
   const identity = JSON.stringify({
     executionId, nodeId: gate.id, request: gate.data.config.request, input: wait.input, context: wait.context,
+    models,
     targets: targets.map(({ id, type, port, parameters }) => ({
       id, type, port, parameters: parameters(wait.input, wait.context),
     })),

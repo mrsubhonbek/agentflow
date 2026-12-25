@@ -3,20 +3,20 @@ import { canResume, type Execution, type ExecutionDetail, type ExecutionEvent, t
 
 export type LaunchError = { message: string; nodeId?: string };
 
-export async function launch(id: string, graph?: WorkflowGraph): Promise<Execution | LaunchError> {
+export async function launch(id: string, graph?: WorkflowGraph, live = false): Promise<Execution | LaunchError> {
   const url = graph ? `/api/workflows/${id}/executions` : `/api/executions/${id}/rerun`;
   try {
     const response = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(graph ? { graph } : {}), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ graph, live: live || undefined }), signal: AbortSignal.timeout(10000),
     });
     if (response.ok) return await response.json();
     if (response.status === 400) {
-      const { issues } = await response.json();
+      const { issues, message } = await response.json();
       const issue = issues?.find((item: LaunchError) => item.nodeId) ?? issues?.[0];
-      return issue ?? { message: 'Check the workflow settings.' };
+      return issue ?? { message: message || 'Check the workflow settings.' };
     }
-    if (response.status === 409) return { message: 'Saved workflow changed. Reload before running.' };
+    if (response.status === 409) return { message: graph ? 'Saved workflow changed. Reload before running.' : 'Original run mode unavailable.' };
   } catch {
     // A disconnected POST may already be committed. Never automatically repeat it.
   }
@@ -103,12 +103,12 @@ export function useExecution(id?: string) {
 
 export function stepEvents(run?: ExecutionDetail) {
   const steps = new Map<string, ExecutionEvent>();
-  for (const event of run?.events ?? []) if (event.nodeId) steps.set(event.nodeId, event);
+  for (const event of run?.events ?? []) if (event.nodeId && event.status !== 'delta') steps.set(event.nodeId, event);
   return steps;
 }
 
 export function eventText(event: ExecutionEvent) {
-  if (event.nodeId === null) return event.message;
+  if (event.nodeId === null || event.status === 'delta') return event.message;
   const step = event.result;
   if (step?.status === 'failed') return step.message;
   if (step?.status === 'waiting') return step.request;
