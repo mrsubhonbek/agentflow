@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ServiceUnavailableException, type OnModuleInit } from '@nestjs/common';
 import type { Workflow, WorkflowGraph, WorkflowInput } from '@agentflow/shared';
 import { Connections } from './connections';
+import { executionSchema } from './execution.store';
 
 const columns = 'id, name, description, created_at AS "createdAt"';
 type WorkflowRow = Omit<Workflow, 'createdAt'> & { createdAt: Date; graph?: WorkflowGraph };
@@ -23,6 +24,7 @@ export class WorkflowStore implements OnModuleInit {
       ALTER TABLE workflows ADD COLUMN IF NOT EXISTS graph jsonb
       NOT NULL DEFAULT '{"nodes":[],"edges":[]}'::jsonb
     `);
+    await this.connections.postgres.query(executionSchema);
   }
 
   list() {

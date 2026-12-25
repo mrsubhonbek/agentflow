@@ -1,7 +1,5 @@
-import type { GraphNode } from '@agentflow/shared';
-
-export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
-export type RunContext = Record<string, Value>;
+import type { GraphNode, RunContext, StepResult, Value } from '@agentflow/shared';
+export type { RunContext, StepResult, Value } from '@agentflow/shared';
 
 export type ValidationIssue = {
   code: 'structure' | 'trigger' | 'output' | 'setting' | 'condition' | 'port' | 'unreachable' | 'dead-end' | 'cycle';
@@ -15,14 +13,11 @@ export type RunOptions = {
   context?: RunContext;
   // Only for Agent, LLM and MCP tasks. Routing and approval are always engine-owned.
   executeTask?: (task: Task) => Value | Promise<Value>;
+  // Trusted worker checkpoints for this exact snapshot, never supplied by a launch request.
+  checkpoints?: ReadonlyMap<string, StepResult>;
+  onStart?: (nodeId: string) => Promise<void>;
+  onResult?: (result: StepResult) => Promise<void>;
 };
-
-export type StepResult = { nodeId: string } & (
-  | { status: 'completed'; output: Value; context: RunContext; branch?: 'true' | 'false' }
-  | { status: 'skipped' | 'blocked' }
-  | { status: 'waiting'; request: string; input: Value; context: RunContext }
-  | { status: 'failed'; message: string }
-);
 
 export type RunResult = {
   status: 'completed' | 'waiting' | 'failed';

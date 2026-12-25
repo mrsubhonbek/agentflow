@@ -7,13 +7,15 @@ import { Icon, Mark } from './icons.js';
 import { WorkflowDialog } from './workflow-dialog.js';
 import './style.css';
 import { Editor } from './editor/editor.js';
+import { Executions } from './executions.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
-  (location.hash === '#workflows' ? 'Workflows' : 'Dashboard');
+  (location.hash === '#workflows' ? 'Workflows' :
+    /^#executions(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
 const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
-function Navigation({ dashboard }: { dashboard: boolean }) {
+function Navigation({ dashboard, executions }: { dashboard: boolean; executions: boolean }) {
   return (
     <header>
       <div className="container bar">
@@ -22,8 +24,11 @@ function Navigation({ dashboard }: { dashboard: boolean }) {
           <a href="#dashboard" aria-current={dashboard ? 'page' : undefined}>
             <Icon name="dashboard" />Dashboard
           </a>
-          <a href="#workflows" aria-current={dashboard ? undefined : 'page'}>
+          <a href="#workflows" aria-current={dashboard || executions ? undefined : 'page'}>
             <Icon name="flow" />Workflows
+          </a>
+          <a href="#executions" aria-current={executions ? 'page' : undefined}>
+            <Icon name="history" />Executions
           </a>
         </nav>
         <div className="environment">
@@ -108,7 +113,8 @@ function App() {
   const [attempt, setAttempt] = useState(0);
   const [dialog, setDialog] = useState<Workflow | 'new' | null>(null);
   const dashboard = page === 'Dashboard';
-  const editor = !dashboard && page !== 'Workflows';
+  const executions = page.startsWith('#executions');
+  const editor = !dashboard && !executions && page !== 'Workflows';
   const unsaved = useRef(false);
 
   useEffect(() => {
@@ -128,7 +134,8 @@ function App() {
 
   useEffect(() => {
     if (editor) return;
-    document.title = `${page} · AgentFlow`;
+    document.title = `${executions ? 'Executions' : page} · AgentFlow`;
+    if (executions) return;
     const request = new AbortController();
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
     setItems(undefined);
@@ -149,9 +156,11 @@ function App() {
         .catch(() => { if (!request.signal.aborted) setHealth(null); });
     }
     return () => request.abort();
-  }, [page, dashboard, editor, attempt]);
+  }, [page, dashboard, editor, executions, attempt]);
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
+  const navigation = <Navigation dashboard={dashboard} executions={executions} />;
+  if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} /></>;
 
   const create = (
     <button className="primary" onClick={() => setDialog('new')}>
@@ -161,7 +170,7 @@ function App() {
   const list = items && <WorkflowList items={items} dashboard={dashboard} open={setDialog} />;
   return (
     <>
-      <Navigation dashboard={dashboard} />
+      {navigation}
       <main className="container">
         <div className="page-title">
           <h1>{page}</h1>

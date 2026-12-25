@@ -1,5 +1,11 @@
 {
   "name": "@agentflow/worker",
   "private": true,
-  "dependencies": { "bullmq": "5.81.6" }
+  "dependencies": {
+    "@agentflow/engine": "0.0.0",
+    "@agentflow/shared": "0.0.0",
+    "bullmq": "5.81.6",
+    "pg": "8.23.1"
+  },
+  "devDependencies": { "@types/pg": "^8.15.0" }
 }

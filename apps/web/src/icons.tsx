@@ -1,4 +1,6 @@
 const paths = {
+  play: 'M6 4v16l13-8z',
+  history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',
   dashboard: 'M3 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5H3z M14 3h6a1 1 0 0 1 1 1v9h-7z M3 13h7v8H4a1 1 0 0 1-1-1z M14 17h7v3a1 1 0 0 1-1 1h-6z',
   flow: 'M3 3h6v6H3z M15 15h6v6h-6z M9 6h7a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h7',
   plus: 'M5 12h14M12 5v14',

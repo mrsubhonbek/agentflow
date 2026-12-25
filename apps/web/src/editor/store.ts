@@ -19,9 +19,11 @@ export type EditorState = {
 };
 
 // Keep React Flow selection, measurements and dragging state out of storage.
-export function graphOf({ nodes, edges }: EditorState): WorkflowGraph {
+export function graphOf({ nodes, edges }: WorkflowGraph): WorkflowGraph {
   return {
-    nodes: nodes.map(({ id, type, position, data }) => ({ id, type, position, data })),
+    nodes: nodes.map(({ id, type, position, data }) => ({
+      id, type, position, data: { label: data.label, config: Object.fromEntries(Object.entries(data.config).sort()) },
+    })),
     edges: edges.map(({ id, source, target, sourceHandle, targetHandle }) => (
       { id, source, target, sourceHandle, targetHandle }
     )),

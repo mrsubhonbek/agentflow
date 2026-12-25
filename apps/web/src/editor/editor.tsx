@@ -3,7 +3,8 @@ import {
   Background, BackgroundVariant, Controls, MarkerType, ReactFlow, type ReactFlowInstance,
 } from '@xyflow/react';
 import { useStore } from 'zustand';
-import { parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
+import { isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
+import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
 import { nodeTypes, Palette } from './blocks.js';
 import { Inspector } from './inspector.js';
@@ -25,7 +26,11 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   const state = useStore(store);
   const [saved, setSaved] = useState(() => JSON.stringify(graphOf(store.getState())));
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<{ snapshot: string; message: string }>();
+  const [failure, setFailure] = useState<LaunchError & { snapshot: string }>();
+  const [executionId, setExecutionId] = useState<string | undefined>(() => history.state?.executionId);
+  const [starting, setStarting] = useState(false);
+  const { run, notice, reconnect, missing } = useExecution(executionId);
+  const log = useRef<HTMLUListElement>(null);
   const [drawer, setDrawer] = useState<'blocks' | 'inspector' | null>(null);
   const flow = useRef<Flow | null>(null);
   const graph = graphOf(state);
@@ -33,7 +38,34 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   const error = failure?.snapshot === snapshot ? failure.message : '';
   const dirty = saved !== snapshot;
   const { nodes, edges } = state;
+  const active = starting || Boolean(executionId && (run ? isActive(run.status) : !missing));
+  const matches = run && JSON.stringify(graphOf(run.graph)) === snapshot;
+  const steps = stepEvents(matches ? run : undefined);
+  const labels = new Map(run?.graph.nodes.map(node => [node.id, node.data.label]));
+  const problem = error && failure?.nodeId;
+  const canvasNodes = nodes.map(node => {
+    const status = node.id === problem ? 'invalid' : steps.get(node.id)?.status;
+    return status ? { ...node, className: `step-${status}` } : node;
+  });
+  const canvasEdges = edges.map(edge => {
+    const source = steps.get(edge.source);
+    if (source?.status !== 'completed' || !source.nodeId || steps.get(edge.target)?.status !== 'running') return edge;
+    const result = source.result;
+    if (result?.status === 'completed' && result.branch && edge.sourceHandle !== result.branch) return edge;
+    return { ...edge, animated: true };
+  });
   const count = useRef(nodes.length);
+
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [run]);
+
+  useEffect(() => {
+    if (!run?.id) return;
+    // Refit once after the console opens, including after focusing an invalid block.
+    const frame = requestAnimationFrame(() => { void flow.current?.fitView(fit); });
+    return () => cancelAnimationFrame(frame);
+  }, [run?.id]);
 
   useEffect(() => {
     if (nodes.length > count.current) void flow.current?.fitView(fit);
@@ -47,6 +79,32 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, saving, unsaved]);
+
+  async function start() {
+    setStarting(true);
+    setFailure(undefined);
+    const origin = location.href;
+    const result = await launch(workflow.id, graph);
+    setStarting(false);
+    if (location.href !== origin) return;
+    if ('id' in result) {
+      history.replaceState({ executionId: result.id }, '');
+      setExecutionId(result.id);
+      setDrawer(null);
+    } else {
+      const problemNode = nodes.find(node => node.id === result.nodeId);
+      setFailure({
+        ...result, snapshot, message: problemNode ? `${problemNode.data.label}: ${result.message}` : result.message,
+      });
+      if (problemNode) {
+        store.setState(state => ({
+          nodes: state.nodes.map(node => ({ ...node, selected: node.id === problemNode.id })),
+          edges: state.edges.map(edge => ({ ...edge, selected: false })),
+        }));
+        void flow.current?.fitView({ ...fit, nodes: [problemNode] });
+      }
+    }
+  }
 
   async function save() {
     const fail = (message: string) => setFailure({ snapshot, message });
@@ -83,8 +141,13 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
         <h1 title={workflow.name} dir="auto">{workflow.name}</h1>
         <span className="demo">Demo mode</span>
         <span className="save-state">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
-        <button className="primary" disabled={saving || !dirty} onClick={save}>
+        <a href="#executions" className="back" aria-label="Executions"><Icon name="history" /><span>Executions</span></a>
+        <button className="secondary" disabled={saving || !dirty} onClick={save}>
           <Icon name="save" />{saving ? 'Saving…' : 'Save'}
+        </button>
+        <button className="primary" disabled={saving || dirty || active} onClick={start}
+          title={dirty ? 'Save changes before running' : 'Run saved workflow in Demo mode'}>
+          <Icon name="play" />{starting ? 'Starting…' : active ? 'Live' : 'Run'}
         </button>
       </header>
       <div className="mobile-tabs">
@@ -99,7 +162,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
         <Palette add={type => { state.add(type); setDrawer(null); }} />
       </aside>
       <section className="canvas" aria-label="Workflow canvas">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} forceColorMode="dark"
+        <ReactFlow nodes={canvasNodes} edges={canvasEdges} nodeTypes={nodeTypes} forceColorMode="dark"
           onNodesChange={state.onNodesChange} onEdgesChange={state.onEdgesChange}
           onConnect={state.connect} isValidConnection={link => canConnect(edges, link)}
           defaultEdgeOptions={edgeOptions} onInit={instance => { flow.current = instance; }}
@@ -125,12 +188,27 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
       <section className="console" aria-label="Editor console">
         <div>
           <h2><Icon name="terminal" size={16} />Console</h2>
-          <span>{nodes.length} block{nodes.length === 1 ? '' : 's'} · {edges.length} connection{edges.length === 1 ? '' : 's'}</span>
+          {run ? <>
+            <span className="run-status" data-status={run.status}>{run.status}</span>
+            <a href={`#executions/${run.id}`}>Run details <Icon name="external" size={14} /></a>
+          </> : <span>{nodes.length} block{nodes.length === 1 ? '' : 's'} · {edges.length} connection{edges.length === 1 ? '' : 's'}</span>}
         </div>
-        <p role={error ? 'alert' : 'status'} className={error ? 'error' : undefined}>
-          {error || (saving ? 'Saving workflow…' : dirty ? 'Unsaved changes · Save to keep your edits.'
-            : 'Workflow saved · Editing only. No execution in this workspace.')}
-        </p>
+        {run && <ul ref={log} className="run-log" role="log">
+          {run.events.map(event => (
+            <li key={event.seq} data-status={event.status}>
+              <time>{new Date(event.at).toLocaleTimeString('en-GB')}</time>
+              <b>{event.status}</b>
+              <span>{event.nodeId ? labels.get(event.nodeId) : 'Demo run'} {eventText(event)}</span>
+            </li>
+          ))}
+        </ul>}
+        {(error || notice || saving || dirty || !run || !matches) && (
+          <p role={error ? 'alert' : 'status'} className={error ? 'error' : undefined}>
+            {error || notice || (saving ? 'Saving workflow…' : dirty ? 'Unsaved changes · Save before running.'
+              : run ? 'Showing the previous snapshot.' : executionId || starting ? 'Connecting…' : 'Saved · Ready to run in Demo mode.')}
+            {reconnect && <button onClick={reconnect}>Retry</button>}
+          </p>
+        )}
       </section>
     </div>
   );

@@ -21,7 +21,11 @@ services:
     build: .
     command: ["node", "apps/worker/dist/main.js"]
     networks: [backend]
+    volumes:
+      - credentials:/run/agentflow:ro
     depends_on:
+      api:
+        condition: service_healthy
       redis:
         condition: service_healthy
 

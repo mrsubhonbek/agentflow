@@ -32,10 +32,9 @@ function combine(active: ActiveInput[], strategy: string) {
   };
 }
 
-async function runStep(step: Step, parents: StepResult[], initial: RunContext,
-  executeTask: NonNullable<RunOptions['executeTask']>): Promise<StepResult> {
+async function runStep(step: Step, parents: StepResult[], initial: RunContext, options: RunOptions): Promise<StepResult> {
   const { node, incoming } = step;
-  const { id: nodeId, type, data: { config } } = node;
+  const { id: nodeId, type } = node;
   const active: ActiveInput[] = [];
   for (const [index, result] of parents.entries()) {
     const edge = incoming[index];
@@ -48,6 +47,18 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext,
   }
   if (type !== 'trigger' && !active.length) return { nodeId, status: 'skipped' };
 
+  // A persistence error must interrupt delivery, not turn into a failed Demo task.
+  await options.onStart?.(nodeId);
+  try {
+    return await perform(step, active, initial, options.executeTask ?? demoTask);
+  } catch {
+    return { nodeId, status: 'failed', message: 'Block execution failed.' };
+  }
+}
+
+async function perform({ node, condition }: Step, active: ActiveInput[], initial: RunContext,
+  executeTask: NonNullable<RunOptions['executeTask']>): Promise<StepResult> {
+  const { id: nodeId, type, data: { config } } = node;
   if (type === 'trigger') {
     return { nodeId, status: 'completed', output: sample(config.input), context: initial };
   }
@@ -58,7 +69,7 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext,
     case 'approval':
       return { nodeId, status: 'waiting', request: render(config.request, input, context), input, context };
     case 'condition':
-      return { nodeId, status: 'completed', output: input, context, branch: step.condition!(input, context) ? 'true' : 'false' };
+      return { nodeId, status: 'completed', output: input, context, branch: condition!(input, context) ? 'true' : 'false' };
     case 'parallel':
     case 'merge':
       return { nodeId, status: 'completed', output: input, context };
@@ -82,16 +93,18 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
   if (issues.length) throw new WorkflowValidationError(issues);
 
   const initial = structuredClone(options.context ?? {});
-  const executeTask = options.executeTask ?? demoTask;
+  const hooks = { ...options, checkpoints: new Map(options.checkpoints) };
   const tasks = new Map<string, Promise<StepResult>>();
   for (const step of order) {
     // Await only direct predecessors, not an entire topological level.
     const parents = step.incoming.map(edge => tasks.get(edge.source)!);
-    const result = Promise.all(parents)
-      .then(results => runStep(step, results, initial, executeTask))
-      .catch((): StepResult => ({
-        nodeId: step.node.id, status: 'failed', message: 'Block execution failed.',
-      }));
+    const result = Promise.all(parents).then(async results => {
+      const saved = hooks.checkpoints.get(step.node.id);
+      if (saved) return saved;
+      const finished = await runStep(step, results, initial, hooks);
+      if (hooks.onResult) await hooks.onResult(structuredClone(finished));
+      return finished;
+    });
     tasks.set(step.node.id, result);
   }
   const steps = await Promise.all(tasks.values());
