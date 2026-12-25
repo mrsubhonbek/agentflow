@@ -52,7 +52,7 @@ type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matche
 // Never modify the durable graph or checkpoints. Suppress a sensitive result
 // rather than passing its rendered request/output to the console or SSE.
 function tracePreview(graph: WorkflowGraph) {
-  if (!graph.nodes.some(node => node.type === 'approval')) return (event: ExecutionEvent) => event;
+  if (!graph.nodes.some(node => ['approval','mcp','agent'].includes(node.type))) return (event: ExecutionEvent) => event;
   const mask = approvalMask(graph);
   for (const { data } of graph.nodes) {
     data.label = mask(data.label);

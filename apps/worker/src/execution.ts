@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
-import { approvalMask, demoTask, executeWorkflow, openKey, runtimePolicy, streamModel } from '@agentflow/engine';
+import { approvalMask, callTool, demoTask, executeWorkflow, nodeTools, openKey, runtimePolicy, streamModel } from '@agentflow/engine';
 import type { Decision, ExecutionStatus, ModelPlan, StepResult, WorkflowGraph } from '@agentflow/shared';
 
 type Pending = { graph: WorkflowGraph; models: ModelPlan | null; attempts: number; status: 'queued' | 'running' };
@@ -20,7 +20,7 @@ export async function processExecution(client: PoolClient, id: string) {
   // Serialize only commits, not the independent tasks. Each event and its run
   // version become visible in the same statement, in gap-free cursor order.
   let writes = Promise.resolve();
-  function record(status: ExecutionStatus | StepResult['status'] | 'delta', nodeId?: string, result?: StepResult, message?: string) {
+  function record(status: ExecutionStatus | StepResult['status'] | 'delta' | 'calling', nodeId?: string, result?: StepResult, message?: string) {
     writes = writes.then(async () => {
       await client.query(`
         WITH changed AS (
@@ -41,11 +41,13 @@ export async function processExecution(client: PoolClient, id: string) {
     SELECT node_id, status, result, message, approval->>'key' AS key FROM execution_events
     WHERE execution_id = $1 AND node_id IS NOT NULL ORDER BY seq`, [id]);
   const started = new Set<string>();
+  const dispatched = new Set<string>();
   const checkpoints = new Map<string, StepResult>();
   const decisions = new Map<string, Decision>();
   const streamed = new Map<string, number>();
   for (const row of rows) {
     if (row.status === 'running') started.add(row.node_id);
+    if (row.status === 'calling') dispatched.add(row.node_id);
     if (row.status === 'delta' && row.message) {
       streamed.set(row.node_id, (streamed.get(row.node_id) ?? 0) + row.message.length);
     }
@@ -100,7 +102,37 @@ export async function processExecution(client: PoolClient, id: string) {
         if (!credential || !binding.revision) throw new Error('Credential unavailable.');
         key = openKey(credential.encrypted, binding.revision);
       }
+      const tools = nodeTools(models, nodeId);
+      if (type === 'agent' && tools.length) {
+        const choices = tools.map(({ id, name, inputSchema }) => ({ id, name, inputSchema }));
+        const system = `${binding.system}\nChoose one MCP tool. Respond only with JSON ` +
+          `{"tool":"id","arguments":{}} matching its schema. Choices: ${JSON.stringify(choices)}`;
+        // Do not stream unvalidated model proposals into the journal.
+        const proposal = await streamModel({ ...binding, system }, task, key, async () => {});
+        if (key) JSON.parse(proposal, (field, value) => {
+          if (field.includes(key) || (typeof value === 'string' && value.includes(key))) throw new Error('Unsafe proposal.');
+          return value;
+        });
+        return proposal;
+      }
       return { simulated: false, text: await streamModel(binding, task, key, emit) };
+    },
+    async invokeTool(nodeId, tool, call) {
+      if (dispatched.has(nodeId) || !runtimePolicy.externalCalls) throw new Error('Uncertain tool outcome.');
+      async function connected() {
+        const connection = await client.query('SELECT 1 FROM mcp_connections WHERE id=$1 AND descriptor=$2', [tool.id, tool]);
+        if (!connection.rowCount) throw new Error('Tool unavailable.');
+      }
+      await connected();
+      const text = await callTool(tool, call, async () => {
+        // Discovery may take time. Recheck the connection and commit a unique
+        // intent before tools/call. No replay if its outcome is uncertain.
+        await connected();
+        await record('calling', nodeId, undefined, tool.name);
+      });
+      if (mask(text) !== text) throw new Error('Unsafe tool result.');
+      await record('delta', nodeId, undefined, text);
+      return text;
     },
     onResult: step => record(step.status, step.nodeId, step),
   });

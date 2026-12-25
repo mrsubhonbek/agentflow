@@ -64,3 +64,16 @@ test('catalog queries never select encrypted material or leak database diagnosti
   expect(query.mock.calls[0][0]).toContain('encrypted IS NOT NULL');
   expect(query.mock.calls[0][0]).not.toContain('SELECT *');
 });
+
+test('only the operator defines tools; connection and agent forms cannot supply policy', async () => {
+  const { api, query } = setup();
+  for (const extra of [{ endpoint: 'https://other.invalid' }, { readOnly: true }, { command: 'run' }, { inputSchema: {} }]) {
+    await expect(api.connect('test', { connected: true, ...extra }, json)).rejects.toMatchObject({ status: 400 });
+  }
+  const agent = { name: 'Research', providerId, system: 'Read notes' };
+  await expect(api.addAgent({ ...agent, toolIds: ['test','test'] }, json)).rejects.toMatchObject({ status: 400 });
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [] });
+  await expect(api.addAgent({ ...agent, toolIds: ['disconnected'] }, json)).rejects.toMatchObject({ status: 400 });
+  expect(query).toHaveBeenCalledTimes(1);
+});

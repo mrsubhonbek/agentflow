@@ -67,6 +67,8 @@ export function Inspector({ state, catalog }: { state: EditorState; catalog?: Ca
   const spec = blocks[type];
   const binding = type === 'agent' ? 'agentId' : type === 'llm' ? 'providerId' : undefined;
   const options = type === 'agent' ? catalog?.agents : catalog?.providers;
+  const tool = type === 'mcp' && data.config.arguments !== undefined
+    ? catalog?.tools.find(t => t.connected && t.id === data.config.tool) : undefined;
   function configure(key: string, value: string) {
     update(id, { ...data, config: { ...data.config, [key]: value } });
   }
@@ -96,7 +98,32 @@ export function Inspector({ state, catalog }: { state: EditorState; catalog?: Ca
           Manage {type === 'agent' ? 'Agents' : 'AI Providers'} →
         </a>
       </>}
-      {Object.entries(spec.fields).map(([key, title]) => (
+      {type === 'mcp' && <>
+        <label>Connected MCP tool
+          <select value={tool?.id ?? ''} onChange={event => {
+            const selected = event.target.value;
+            update(id, { ...data, config: selected ? { tool: selected, arguments: '{}' } : { tool: '' } });
+          }}>
+            <option value="">Unbound · Demo only</option>
+            {catalog?.tools.filter(t => t.connected).map(t =>
+              <option key={t.id} value={t.id}>{t.id} · {t.name}</option>)}
+          </select>
+        </label>
+        <a className="config-link" href="#tools">Manage MCP Tools →</a>
+        {tool && <>
+          <p>{tool.readOnly ? 'Read only' : 'Approval required'}</p>
+          <details><summary>Input schema</summary><pre>{JSON.stringify(tool.inputSchema, null, 2)}</pre></details>
+        </>}
+        {data.config.arguments !== undefined && <>
+          {!tool && <p role="alert">Tool disconnected. Reconnect or select another tool.</p>}
+          <label>Arguments (JSON)
+            <textarea rows={6} maxLength={configLimit} value={data.config.arguments}
+              onChange={e => configure('arguments', e.target.value)} />
+          </label>
+          <p className="privacy">{'Use "{{input.topic}}" or "{{context.notes}}" for dynamic values.'}</p>
+        </>}
+      </>}
+      {!(type === 'mcp' && data.config.arguments !== undefined) && Object.entries(spec.fields).map(([key, title]) => (
         <label key={key}>{title}
           {key === 'strategy' ? (
             <select value={data.config[key]} onChange={event => configure(key, event.target.value)}>

@@ -18,6 +18,17 @@ test('partial model output replays once without replacing the running node statu
   expect(run.status).toBe('running');
 });
 
+test('the MCP intent and text are visible once in the active stream until the terminal result', () => {
+  const calling: ExecutionEvent = { seq: 3, at: '', status: 'calling', nodeId: 'send', message: 'post' };
+  const delta: ExecutionEvent = { seq: 4, at: '', status: 'delta', nodeId: 'send', message: 'Published' };
+  const run = appendEvent(appendEvent(initial, calling), delta);
+  expect(appendEvent(run, calling)).toBe(run);
+  expect(stepEvents(run).get('send')).toBe(calling);
+  expect(run.events.slice(2).map(eventText)).toEqual(['post','Published']);
+  const done = appendEvent(run, { seq: 5, at: '', status: 'completed', nodeId: 'send' });
+  expect(stepEvents(done).get('send')?.status).toBe('completed');
+});
+
 test('replay ignores duplicate IDs, rejects gaps and only run events close the stream', () => {
   const event: ExecutionEvent = { seq: 3, at: '', nodeId: 'out', status: 'running' };
   const live = appendEvent(initial, event);

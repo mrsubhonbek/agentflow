@@ -1,4 +1,4 @@
-.bar nav { gap: clamp(8px, 1.2vw, 18px); white-space: nowrap; }
+.bar nav { gap: 12px; white-space: nowrap; margin-left: 24px; }
 .bar .workspace { display: none; }
 .models .page-title { margin-bottom: 12px; flex-wrap: wrap; gap: 12px; }
 .models p, .models small { color: var(--muted); line-height: 1.55; }
@@ -32,16 +32,21 @@
 .inspector .config-link { color: var(--accent); font-size: 12px; display: inline-block; margin-top: 8px; }
 .editor-bar .live-button { color: #ffcf84; }
 .executions .output-stream { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; margin: 12px 0; }
-@media (max-width: 1180px) {
+.models details, .model-form h3 { margin: 18px 0; }
+.models summary { cursor: pointer; }
+.models pre, .inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.model-form .tool-choice { display: flex; align-items: center; gap: 8px; }
+.tool-choice input { margin: 0; width: auto; accent-color: var(--accent); }
+@media (max-width: 1300px) {
   .bar nav svg { display: none; }
 }
-@media (max-width: 970px) {
+@media (max-width: 1080px) {
   .bar { flex-wrap: wrap; padding-top: 14px; }
   .bar nav { order: 1; flex-basis: 100%; margin: 0; height: 48px; justify-content: space-between; gap: 0; }
 }
-@media (max-width: 620px) {
-  .bar nav { display: grid; grid-template-columns: repeat(3, 1fr); height: 82px; font-size: 13px; }
-  .bar nav a { justify-content: center; padding: 0; }
+@media (max-width: 710px) {
+  .bar nav { flex-wrap: wrap; height: auto; font-size: 13px; justify-content: center; column-gap: 14px; }
+  .bar nav a { justify-content: center; height: 40px; padding: 0; }
   .model-form, .model-grid article { padding: 16px; }
   .model-form select { font-size: 16px; }
   .editor-bar { gap: 7px; }

@@ -73,6 +73,7 @@ export function parseGraph(value: unknown): WorkflowGraph | GraphError {
     const fields = Object.keys(blocks[type].fields);
     const binding = type === 'agent' ? 'agentId' : type === 'llm' ? 'providerId' : undefined;
     const config = (data as BlockData | null)?.config;
+    if (type === 'mcp' && config && Object.hasOwn(config, 'arguments')) fields.push('arguments');
     if (binding && config && Object.hasOwn(config, binding)) {
       if (typeof config[binding] !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(config[binding])) {
         return { error: 'Invalid model configuration reference.', nodeId: node.id };

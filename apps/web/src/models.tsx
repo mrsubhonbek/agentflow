@@ -19,6 +19,46 @@ export function useCatalog() {
   return { catalog, refresh: () => setVersion(n => n + 1) };
 }
 
+export function Tools() {
+  const { catalog, refresh } = useCatalog();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function connect(id: string, connected: boolean) {
+    setSaving(true);
+    setError(false);
+    try {
+      const response = await fetch(`/api/tools/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connected }), signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error();
+      refresh();
+    } catch { setError(true); }
+    finally { setSaving(false); }
+  }
+  return <main className="container models">
+    <div className="page-title"><h1>MCP Tools</h1></div>
+    <p>Connect operator-approved tools for MCP blocks and agents. Only live runs contact a server.</p>
+    <p className="mode-note"><Icon name="approval" />Review the actual arguments before an action changes data.</p>
+    {catalog === undefined && <p role="status">Loading…</p>}
+    {(catalog === null || error) && <p role="alert">Tool settings unavailable. <button onClick={refresh}>Reload</button></p>}
+    {catalog && (catalog.tools.length ? <section className="model-grid">
+      {catalog.tools.map(t => <article key={t.id} className="panel">
+        <div><span className="tile"><Icon name="mcp" /></span><h2>{t.name}</h2></div>
+        <p>{t.id} · {t.readOnly ? 'Read only' : 'Approval required'}</p>
+        <small>{t.endpoint}</small>
+        <details><summary>Input schema</summary><pre>{JSON.stringify(t.inputSchema, null, 2)}</pre></details>
+        <button className={t.connected ? 'secondary' : 'primary'} disabled={saving}
+          onClick={() => connect(t.id, !t.connected)}>{t.connected ? 'Disconnect' : 'Connect'}</button>
+      </article>)}
+    </section> : <section className="panel empty">
+      <div className="empty-art"><Icon name="mcp" size={26} /></div>
+      <h2>No tools enabled</h2>
+      <p>Ask your operator to configure live MCP tools. Demo blocks simulate calls offline.</p>
+    </section>)}
+  </main>;
+}
+
 function Configuration({ catalog, agents, current, close }: {
   catalog: Catalog; agents: boolean; current?: Agent | Provider; close: (saved: boolean) => void;
 }) {
@@ -29,6 +69,7 @@ function Configuration({ catalog, agents, current, close }: {
   const [model, setModel] = useState(provider?.model ?? '');
   const [system, setSystem] = useState(agent?.system ?? '');
   const [providerId, setProviderId] = useState(agent?.providerId ?? '');
+  const [toolIds, setTools] = useState(agent?.toolIds ?? []);
   const [apiKey, setKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +79,7 @@ function Configuration({ catalog, agents, current, close }: {
     setSaving(true);
     setError('');
     const path = `/api/${noun}s${current ? `/${current.id}` : ''}`;
-    const body = agents ? { name, system, providerId } : { name, kind, model, apiKey: apiKey || undefined };
+    const body = agents ? { name, system, providerId, toolIds } : { name, kind, model, apiKey: apiKey || undefined };
     try {
       const response = await fetch(path, {
         method: current ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
@@ -72,6 +113,16 @@ function Configuration({ catalog, agents, current, close }: {
               placeholder="Explain the agent’s role, goals and constraints." />
           </label>
           <p>Instructions are saved with each run. Never include API keys or passwords.</p>
+          <h3>MCP Tools</h3>
+          <p>With tools selected, a live agent chooses one and returns its result. <a href="#tools">Manage tools →</a></p>
+          {[...new Set([...catalog.tools.filter(t => t.connected).map(t => t.id), ...toolIds])].map(id => {
+            const tool = catalog.tools.find(t => t.connected && t.id === id);
+            return <label className="tool-choice" key={id}>
+              <input type="checkbox" checked={toolIds.includes(id)} onChange={e =>
+                setTools(e.target.checked ? [...toolIds, id] : toolIds.filter(key => key !== id))} />
+              {id} · {tool ? tool.name : 'Unavailable'}
+            </label>;
+          })}
         </> : <>
           <label>Provider type
             <select disabled={!!provider} value={kind} onChange={e => { setKind(e.target.value as ProviderKind); setKey(''); }}>

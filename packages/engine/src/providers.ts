@@ -33,7 +33,7 @@ type Frame = {
   message?: { content?: string }; done?: boolean;
 };
 
-async function* records(body: ReadableStream<Uint8Array>, ndjson: boolean) {
+export async function* records(body: ReadableStream<Uint8Array>, format: 'sse' | 'ndjson' | 'json') {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buffer = '';
@@ -42,8 +42,14 @@ async function* records(body: ReadableStream<Uint8Array>, ndjson: boolean) {
     for (;;) {
       const { value, done } = await reader.read();
       size += value?.length ?? 0;
-      if (size > 4_000_000) throw new Error('Model response too large.');
+      if (size > 4_000_000) throw new Error('Response too large.');
       buffer += decoder.decode(value, { stream: !done });
+      if (format === 'json') {
+        if (!done) continue;
+        yield buffer;
+        return;
+      }
+      const ndjson = format === 'ndjson';
       const frames = buffer.split(ndjson ? /\r?\n/ : /\r?\n\r?\n/);
       buffer = frames.pop()!;
       if (done && buffer.trim()) frames.push(buffer);
@@ -68,7 +74,7 @@ async function consume(response: Response, kind: ProviderKind, secret: string, e
   let output = '';
   let sent = 0;
   let count = 0;
-  for await (const data of records(response.body, kind === 'ollama')) {
+  for await (const data of records(response.body, kind === 'ollama' ? 'ndjson' : 'sse')) {
     if (++count > 16000) throw new Error('Too many frames.');
     if (data === '[DONE]' && (kind === 'openai' || kind === 'compatible')) {
       complete = true;

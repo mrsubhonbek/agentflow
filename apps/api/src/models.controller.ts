@@ -16,6 +16,11 @@ export class ModelsController {
   @Header('Cache-Control', 'no-store')
   catalog() { return this.models.catalog(); }
 
+  @Put('tools/:id')
+  connect(@Param('id') id: string, @Body() body: unknown, @Headers('content-type') mime?: string) {
+    return this.models.connect(id, json(body, mime));
+  }
+
   @Post('providers')
   addProvider(@Body() body: unknown, @Headers('content-type') mime?: string) {
     return this.models.provider(json(body, mime));

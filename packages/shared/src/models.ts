@@ -6,9 +6,13 @@ export type ProviderKind = keyof typeof providers;
 export type Provider = {
   id: string; name: string; kind: ProviderKind; model: string; hasKey: boolean;
 };
-export type Agent = { id: string; name: string; system: string; providerId: string };
+export type McpTool = {
+  id: string; name: string; endpoint: string; inputSchema: Record<string, unknown>; readOnly: boolean;
+};
+export type Agent = { id: string; name: string; system: string; providerId: string; toolIds: string[] };
 export type Catalog = {
   providers: Provider[]; agents: Agent[]; live: boolean; enabled: ProviderKind[];
+  tools: (McpTool & { connected: boolean })[];
 };
 
 // Immutable per-run settings. The credential revision is an opaque identifier,
@@ -17,4 +21,6 @@ export type ModelBinding = {
   providerId: string; provider: string; kind: ProviderKind; model: string;
   agent?: string; system?: string; endpoint?: string; revision?: string;
 };
-export type ModelPlan = { live: boolean; bindings: Record<string, ModelBinding> };
+export type ModelPlan = {
+  live: boolean; bindings: Record<string, ModelBinding>; tools?: Record<string, McpTool[]>;
+};

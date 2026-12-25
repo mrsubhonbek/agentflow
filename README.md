@@ -55,6 +55,39 @@ calls with an unknown outcome fail without automatic retry. Check provider
 records before manually rerunning. Executions and the editor stream output
 from the persisted event journal.
 
+## MCP Tools
+
+Demo simulates MCP blocks offline. For live runs, the operator must set
+`AGENTFLOW_MCP_TOOLS` before starting with the live Compose file above.
+Example for a trusted private Streamable HTTP server:
+
+```sh
+export AGENTFLOW_MCP_TOOLS='[{"id":"notes","name":"add_note","endpoint":"http://notes:8080/mcp","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1}},"required":["text"],"additionalProperties":false}}]'
+```
+
+Only list trusted, narrowly scoped tools. Use HTTPS outside isolated networks.
+Never configure a shell, proxy, unrestricted command runner, credentials or
+secret values. The IDs and descriptors are visible in the local workspace.
+The schema must exactly match `tools/list` (object schema, JSON Schema draft-07
+subset supported by Ajv 6). No command transport or redirects. The worker
+initializes a session, verifies discovery and calls the named tool with a
+15-second total timeout. JSON and SSE responses with text results are supported.
+
+1. In **MCP Tools**, inspect the destination and schema and choose **Connect**.
+   This saves the binding locally; discovery happens only during live execution.
+   A changed descriptor needs reconnecting.
+2. Select the tool in an **MCP Tool** block and supply a JSON object such as
+   `{"text":"{{input.topic}}"}`. An entire placeholder preserves the value's
+   JSON type. Alternatively, assign tools to an agent in **Agents**. A live
+   agent with tools proposes one assigned ID and arguments as JSON. Its block
+   returns the tool's text result; proposals cannot grant permission.
+3. Use **Run live**. By default every call needs review. Only the operator can
+   mark a genuinely read-only tool with `"readOnly":true`. Server annotations
+   are ignored. A directly preceding Human Approval covers the exact resolved
+   block action; an agent's later proposal requires its own review. Reruns do
+   not inherit decisions. Check the external system before manually retrying
+   an interrupted action: an unknown outcome is not automatically replayed.
+
 ## Check
 
 Use Node.js 22.14+ on the 22.x line and npm 10. Run the smoke check with the

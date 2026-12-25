@@ -108,7 +108,7 @@ export function stepEvents(run?: ExecutionDetail) {
 }
 
 export function eventText(event: ExecutionEvent) {
-  if (event.nodeId === null || event.status === 'delta') return event.message;
+  if (event.nodeId === null || event.status === 'delta' || event.status === 'calling') return event.message;
   const step = event.result;
   if (step?.status === 'failed') return step.message;
   if (step?.status === 'waiting') return step.request;

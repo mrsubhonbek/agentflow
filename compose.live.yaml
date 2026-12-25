@@ -3,6 +3,7 @@ services:
   api:
     environment: &model-settings
       AGENTFLOW_LIVE: "1"
+      AGENTFLOW_MCP_TOOLS: ${AGENTFLOW_MCP_TOOLS:-}
       AGENTFLOW_OLLAMA_ORIGIN: ${AGENTFLOW_OLLAMA_ORIGIN:-}
       AGENTFLOW_COMPATIBLE_BASE: ${AGENTFLOW_COMPATIBLE_BASE:-}
   worker:

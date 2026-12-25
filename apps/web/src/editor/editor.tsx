@@ -83,7 +83,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   }, [dirty, saving, unsaved]);
 
   async function start(live = false) {
-    if (live && !window.confirm('Send input and context to live model providers? This may incur charges.')) return;
+    if (live && !window.confirm('Send data to live providers and tools? This may incur charges.')) return;
     setStarting(true);
     setFailure(undefined);
     const origin = location.href;
@@ -148,7 +148,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
         <button className="secondary" disabled={saving || !dirty} onClick={save}>
           <Icon name="save" />{saving ? 'Saving…' : 'Save'}
         </button>
-        {catalog?.live && nodes.some(n => n.type === 'agent' || n.type === 'llm') &&
+        {catalog?.live && nodes.some(n => n.type === 'agent' || n.type === 'llm' || n.type === 'mcp') &&
           <button className="secondary live-button" disabled={saving || dirty || active} onClick={() => start(true)}>Run live</button>}
         <button className="primary" disabled={saving || dirty || active} onClick={() => start()}
           title={dirty ? 'Save changes before running' : 'Run saved workflow in Demo mode'}>

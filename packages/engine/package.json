@@ -5,6 +5,7 @@
   "types": "src/index.ts",
   "main": "dist/index.js",
   "dependencies": {
-    "@agentflow/shared": "0.0.0"
+    "@agentflow/shared": "0.0.0",
+    "ajv": "6.15.0"
   }
 }

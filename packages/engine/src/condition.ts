@@ -2,7 +2,7 @@ import type { RunContext, Value } from './types';
 
 type Predicate = (input: Value, context: RunContext) => boolean;
 
-function lookup(path: string, input: Value, context: RunContext): Value | undefined {
+export function lookup(path: string, input: Value, context: RunContext): Value | undefined {
   const keys = path.split('.');
   let value: Value = keys[0] === 'context' ? context : input;
   if (keys[0] === 'input' || keys[0] === 'context') keys.shift();

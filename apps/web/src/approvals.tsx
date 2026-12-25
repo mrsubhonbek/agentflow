@@ -23,7 +23,10 @@ function Request({ item }: { item: ApprovalEntry }) {
             <section key={`${action.id}-${action.port}`}>
               <strong><Icon name={action.type} size={16} />{blocks[action.type].title} · {action.label}</strong>
               <small>Node {action.id} · Input {action.port}</small>
-              <pre>{JSON.stringify(action.parameters, null, 2)}</pre>
+              {action.parameters.destination && action.parameters.arguments ? <>
+                <pre>{action.parameters.tool} · {action.parameters.destination}</pre>
+                <h4>Actual arguments</h4><pre>{action.parameters.arguments}</pre>
+              </> : <pre>{JSON.stringify(action.parameters, null, 2)}</pre>}
             </section>
           ))}
         </div>

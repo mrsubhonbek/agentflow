@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { containsCredential, type Approval, type ModelPlan, type RunContext, type StepResult, type Value, type WorkflowGraph } from '@agentflow/shared';
 import { render } from './condition';
+import { blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
 
 type Waiting = Extract<StepResult, { status: 'waiting' }>;
 const hidden = '[redacted]';
@@ -56,11 +57,18 @@ function redact(value: Value, mask: (text: string) => string): Value {
 // The same descriptor is used for preview, the server's one-shot decision and
 // the worker's final check. The identity covers unredacted data, not UI labels.
 export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Waiting, models?: ModelPlan): Approval {
-  const gate = graph.nodes.find(n => n.id === wait.nodeId && n.type === 'approval');
+  const gate = graph.nodes.find(n => n.id === wait.nodeId && (wait.call || n.type === 'approval'));
   if (!gate) throw new Error('Missing approval gate.');
   const byId = new Map(graph.nodes.map(node => [node.id, node]));
-  const targets = graph.edges.filter(edge => edge.source === gate.id).map(edge => {
+  const edges = wait.call ? [{ target: gate.id, targetHandle: 'in' }] : graph.edges.filter(edge => edge.source === gate.id);
+  const targets = edges.map(edge => {
     const node = byId.get(edge.target)!;
+    const tools = nodeTools(models, node.id);
+    if (wait.call || (node.type === 'mcp' && tools.length)) {
+      const call = wait.call ?? blockCall({ node, input: wait.input, context: wait.context });
+      const parameters = toolParameters(checkedTool(tools, call), call);
+      return { id: node.id, type: node.type, port: edge.targetHandle, parameters: () => parameters };
+    }
     const binding = models && Object.hasOwn(models.bindings, node.id) ? models.bindings[node.id] : undefined;
     const config = binding ? {
       ...node.data.config, mode: models?.live ? 'Live' : 'Demo', provider: binding.provider,
@@ -75,7 +83,7 @@ export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Wai
     return { id: node.id, type: node.type, port: edge.targetHandle, parameters };
   }).sort((a, b) => `${a.id}:${a.port}`.localeCompare(`${b.id}:${b.port}`));
   const identity = JSON.stringify({
-    executionId, nodeId: gate.id, request: gate.data.config.request, input: wait.input, context: wait.context,
+    executionId, nodeId: gate.id, request: wait.call ? wait.request : gate.data.config.request, input: wait.input, context: wait.context,
     models,
     targets: targets.map(({ id, type, port, parameters }) => ({
       id, type, port, parameters: parameters(wait.input, wait.context),
@@ -92,6 +100,6 @@ export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Wai
   }));
   return {
     key, executionId, nodeId: gate.id, label: mask(gate.data.label),
-    request: mask(render(gate.data.config.request, input, context)), actions, input, context,
+    request: wait.call ? wait.request : mask(render(gate.data.config.request, input, context)), actions, input, context,
   };
 }

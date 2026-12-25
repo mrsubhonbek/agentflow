@@ -9,10 +9,11 @@ import './style.css';
 import { Editor } from './editor/editor.js';
 import { Executions } from './executions.js';
 import { Approvals } from './approvals.js';
-import { Settings } from './models.js';
+import { Settings, Tools } from './models.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' :
+    location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
     /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
 const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
@@ -35,6 +36,9 @@ function Navigation({ page }: { page: string }) {
           </a>
           <a href="#providers" aria-current={page === 'AI Providers' ? 'page' : undefined}>
             <Icon name="llm" />AI Providers
+          </a>
+          <a href="#tools" aria-current={page === 'MCP Tools' ? 'page' : undefined}>
+            <Icon name="mcp" />MCP Tools
           </a>
           <a href="#executions" aria-current={page.startsWith('#executions') ? 'page' : undefined}>
             <Icon name="history" />Executions
@@ -127,7 +131,7 @@ function App() {
   const dashboard = page === 'Dashboard';
   const executions = page.startsWith('#executions');
   const approvals = page.startsWith('#approvals');
-  const settings = page === 'Agents' || page === 'AI Providers';
+  const settings = page === 'Agents' || page === 'AI Providers' || page === 'MCP Tools';
   const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows';
   const unsaved = useRef(false);
 
@@ -174,6 +178,7 @@ function App() {
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
   const navigation = <Navigation page={page} />;
+  if (page === 'MCP Tools') return <>{navigation}<Tools /></>;
   if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
   if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} /></>;
   if (approvals) return <>{navigation}<Approvals key={page} id={page.split('/')[1]} /></>;

@@ -1,5 +1,6 @@
-import { blocks } from '@agentflow/shared';
-import { approvalFor } from './approval';
+import { blocks, type ToolCall, type WorkflowGraph } from '@agentflow/shared';
+import { approvalFor, approvalMask } from './approval';
+import { blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
 import { render } from './condition';
 import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
 import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
@@ -54,8 +55,11 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext, o
     if (options.models?.live && (type === 'agent' || type === 'llm') && !options.executeTask) {
       throw new Error('Missing live executor.');
     }
-    return await perform(step, active, initial, options.executeTask ?? demoTask);
+    return await perform(step, active, initial, options);
   } catch {
+    if (options.models?.live && (type === 'mcp' || nodeTools(options.models, nodeId).length)) {
+      return { nodeId, status: 'failed', message: 'Tool or agent failed. Check permissions, arguments and outcome before retrying.' };
+    }
     const model = options.models?.live && (type === 'agent' || type === 'llm');
     return { nodeId, status: 'failed', message: model
       ? 'Model request failed or was interrupted. Check the provider before retrying.'
@@ -63,8 +67,7 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext, o
   }
 }
 
-async function perform({ node, condition }: Step, active: ActiveInput[], initial: RunContext,
-  executeTask: NonNullable<RunOptions['executeTask']>): Promise<StepResult> {
+async function perform({ node, condition }: Step, active: ActiveInput[], initial: RunContext, options: RunOptions): Promise<StepResult> {
   const { id: nodeId, type, data: { config } } = node;
   if (type === 'trigger') {
     return { nodeId, status: 'completed', output: sample(config.input), context: initial };
@@ -89,9 +92,64 @@ async function perform({ node, condition }: Step, active: ActiveInput[], initial
     case 'mcp': {
       // Do not hand the plan to a task, or publish references a task may retain.
       const task = { node: structuredClone(node), input, context };
-      const output = await executeTask(task);
+      const tools = nodeTools(options.models, nodeId);
+      const saved = options.checkpoints?.get(nodeId);
+      if (type === 'mcp' && options.models?.live && options.models.tools) {
+        return { nodeId, status: 'waiting', request: 'Run MCP tool?', input, context, call: blockCall(task) };
+      }
+      if (type === 'agent' && tools.length) {
+        // A proposal is data, never authority. Resume from it rather than paying
+        // again or asking the model to reconstruct the approved arguments.
+        const call: ToolCall = saved?.status === 'waiting' ? saved.call! :
+          JSON.parse(String(await options.executeTask!(task)));
+        checkedTool(tools, call);
+        return { nodeId, status: 'waiting', request: 'Run agent’s MCP tool?', input, context, call };
+      }
+      const output = await (options.executeTask ?? demoTask)(task);
       return structuredClone({ nodeId, status: 'completed', output, context: task.context });
     }
+  }
+}
+
+type Waiting = Extract<StepResult, { status: 'waiting' }>;
+
+async function decide(wait: Waiting, graph: WorkflowGraph, options: RunOptions): Promise<StepResult> {
+  const { nodeId, input, context, call } = wait;
+  const { approvals, models } = options;
+  try {
+    const mask = approvalMask(graph);
+    const decisionFor = (gate: Waiting) => approvals?.decisions.get(
+      approvalFor(approvals.executionId, graph, gate, models).key);
+    // Validate the actual typed arguments before a preview can reach the journal.
+    const validate = (target: string, proposal: ToolCall) => {
+      const tool = checkedTool(nodeTools(models, target), proposal);
+      if (Object.values(toolParameters(tool, proposal)).some(value => mask(value) !== value)) throw new Error();
+      return tool;
+    };
+    if (!call) {
+      for (const edge of graph.edges.filter(e => e.source === nodeId)) {
+        const node = graph.nodes.find(n => n.id === edge.target)!;
+        if (node.type === 'mcp' && nodeTools(models, node.id).length) {
+          validate(node.id, blockCall({ node, input, context }));
+        }
+      }
+    }
+    const tool = call && validate(nodeId, call);
+    let decision = decisionFor(wait);
+    if (tool && !decision && graph.nodes.find(n => n.id === nodeId)?.type === 'mcp') {
+      // Only a direct gate previews this very block's resolved arguments. Its
+      // key also covers the target ID, destination, policy and execution.
+      const parent = graph.edges.find(e => e.target === nodeId)?.source;
+      const gate = graph.nodes.find(n => n.id === parent && n.type === 'approval');
+      if (gate) decision = decisionFor({ nodeId: gate.id, status: 'waiting', request: gate.data.config.request, input, context });
+    }
+    if (decision === 'rejected') return { nodeId, status: 'failed', message: 'Rejected by reviewer.' };
+    if (!tool?.readOnly && decision !== 'approved') return wait;
+    if (!tool || !call) return { nodeId, status: 'completed', output: input, context };
+    const text = await options.invokeTool!(nodeId, tool, call);
+    return { nodeId, status: 'completed', output: { tool: tool.name, simulated: false, text }, context };
+  } catch {
+    return { nodeId, status: 'failed', message: 'MCP operation failed. Check arguments and outcome before retrying.' };
   }
 }
 
@@ -100,11 +158,11 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
   if (issues.length) throw new WorkflowValidationError(issues);
 
   const initial = structuredClone(options.context ?? {});
-  const hooks = { ...options, checkpoints: new Map(options.checkpoints) };
   const approvals = options.approvals && {
     executionId: options.approvals.executionId, decisions: new Map(options.approvals.decisions),
-    graph: { nodes: order.map(step => step.node), edges: order.flatMap(step => step.outgoing) },
   };
+  const hooks = { ...options, approvals, checkpoints: new Map(options.checkpoints) };
+  const graph = { nodes: order.map(step => step.node), edges: order.flatMap(step => step.outgoing) };
   const tasks = new Map<string, Promise<StepResult>>();
   for (const step of order) {
     // Await only direct predecessors, not an entire topological level.
@@ -113,16 +171,10 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
       const saved = hooks.checkpoints.get(step.node.id);
       // Recheck the gate against the actual parent data, even if it completed
       // just before a crash. A cached output is not itself a permission.
-      const recheck = step.node.type === 'approval' && (saved?.status === 'waiting' || saved?.status === 'completed');
+      const recheck = saved?.status === 'waiting' || (step.node.type === 'approval' && saved?.status === 'completed');
       if (saved && saved.status !== 'blocked' && !recheck) return saved;
       let finished = await runStep(step, results, initial, recheck ? { ...hooks, onStart: undefined } : hooks);
-      if (finished.status === 'waiting' && approvals) {
-        const { executionId, graph, decisions } = approvals;
-        const decision = decisions.get(approvalFor(executionId, graph, finished, hooks.models).key);
-        const { nodeId, input, context } = finished;
-        if (decision === 'approved') finished = { nodeId, status: 'completed', output: input, context };
-        if (decision === 'rejected') finished = { nodeId, status: 'failed', message: 'Rejected by reviewer.' };
-      }
+      if (finished.status === 'waiting') finished = await decide(finished, graph, hooks);
       if (saved?.status === finished.status) return finished;
       if (hooks.onResult) await hooks.onResult(structuredClone(finished));
       return finished;
