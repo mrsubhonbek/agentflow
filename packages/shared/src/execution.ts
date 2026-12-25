@@ -17,6 +17,7 @@ export type Approval = {
   actions: { id: string; label: string; type: BlockType; port: string; parameters: Record<string, string> }[];
 };
 export type ApprovalEntry = Approval & {
+  live: boolean;
   workflow: string;
   requestedAt: string;
   decision: Decision | null;

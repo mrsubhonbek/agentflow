@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { approvalFor } from '@agentflow/engine';
 import { ApprovalStore } from '../src/approval.store';
 import { ApprovalsController } from '../src/approvals.controller';
 import { ExecutionStore } from '../src/execution.store';
@@ -14,6 +15,26 @@ function controller() {
   const store = new ApprovalStore({ postgres: { query } } as unknown as Connections);
   return { api: new ApprovalsController(store), query };
 }
+
+test.each([null, { live: false, bindings: {} }, { live: true, bindings: {} }])(
+  'pending and historical modes come from the execution, not workflow text or the decision payload %#', async models => {
+    const { api, query } = controller();
+    const request = models?.live ? 'This is a simulation.' : 'Live action!';
+    const waiting = { nodeId: 'gate', status: 'waiting' as const, request, input: 'data', context: {} };
+    const graph = { nodes: [{
+      id: 'gate', type: 'approval' as const, position: { x: 0, y: 0 }, data: { label: request, config: { request } },
+    }], edges: [] };
+    const row = { id: 'run', name: request, graph, waiting, models, requested: new Date(), pending: true };
+    const original = approvalFor(row.id, graph, waiting, models ?? undefined);
+    const live = models?.live ?? false;
+    query.mockResolvedValueOnce({ rows: [{ ...row, decisions: [] }] });
+    expect(await api.list()).toMatchObject([{ ...original, live, decision: null }]);
+    // Older decisions have no flag. A copied flag must not override the snapshot either.
+    const approval = models ? { ...original, live: !live } : original;
+    query.mockResolvedValueOnce({ rows: [{ ...row, decisions: [{ approval, status: 'approved', at: 'then' }] }] });
+    expect(await api.list()).toMatchObject([{ ...original, live, decision: 'approved' }]);
+  },
+);
 
 test.each([null, {}, [], { key }, { ...decision, key: 'arbitrary' }, { ...decision, decision: 'yes' },
   { ...decision, parameters: {} }, { ...decision, executionId: 'other' }, { ...decision, nodeId: 'elsewhere' }])(

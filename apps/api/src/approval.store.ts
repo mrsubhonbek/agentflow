@@ -38,14 +38,18 @@ export class ApprovalStore {
     });
     const entries: ApprovalEntry[] = [];
     for (const row of rows) {
-      const base = { workflow: approvalText(row.name), requestedAt: row.requested.toISOString() };
+      // The execution snapshot owns the mode, even for historical decisions.
+      // Runs predating model snapshots could only run in Demo.
+      const base = {
+        workflow: approvalText(row.name), requestedAt: row.requested.toISOString(), live: row.models?.live === true,
+      };
       for (const { approval, status, at } of row.decisions) {
-        entries.push({ ...base, ...approval, decision: status, decidedAt: at });
+        entries.push({ ...approval, ...base, decision: status, decidedAt: at });
       }
       if (!row.pending) continue;
       const current = approvalFor(row.id, row.graph, row.waiting, row.models ?? undefined);
       if (!row.decisions.some(d => d.approval.key === current.key)) {
-        entries.push({ ...base, ...current, decision: null, decidedAt: null });
+        entries.push({ ...current, ...base, decision: null, decidedAt: null });
       }
     }
     return entries;

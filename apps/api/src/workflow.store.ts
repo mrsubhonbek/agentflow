@@ -3,6 +3,7 @@ import type { Workflow, WorkflowGraph, WorkflowInput } from '@agentflow/shared';
 import { Connections } from './connections';
 import { executionSchema } from './execution.store';
 import { modelSchema } from './models';
+import { demoGraph } from './demo';
 
 const columns = 'id, name, description, created_at AS "createdAt"';
 type WorkflowRow = Omit<Workflow, 'createdAt'> & { createdAt: Date; graph?: WorkflowGraph };
@@ -27,6 +28,13 @@ export class WorkflowStore implements OnModuleInit {
     `);
     await this.connections.postgres.query(executionSchema);
     await this.connections.postgres.query(modelSchema);
+    // Use identity, not a mutable name or an empty-workspace check. Preserve
+    // edits and same-name workflows across upgrades and concurrent starts.
+    await this.connections.postgres.query(`
+      INSERT INTO workflows(id, name, description, graph)
+      VALUES ('8cbe880a-5ec0-4b6f-92e7-d5333812ed37', 'Release brief · Demo',
+        'Draft a release update in parallel, review it and simulate a post. No keys required.', $1)
+      ON CONFLICT (id) DO NOTHING`, [JSON.stringify(demoGraph)]);
   }
 
   list() {

@@ -5,6 +5,12 @@ import './approvals.css';
 
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 
+function Mode({ live }: { live: boolean }) {
+  return <strong className="approval-mode" data-live={live}>
+    {live ? 'Live · Real actions possible' : 'Demo · Simulation only'}
+  </strong>;
+}
+
 function Request({ item }: { item: ApprovalEntry }) {
   return (
     <div className="request">
@@ -15,7 +21,15 @@ function Request({ item }: { item: ApprovalEntry }) {
         </div>
         <time dateTime={item.requestedAt}>{date.format(new Date(item.requestedAt))}</time>
       </div>
-      <p className="request-question">{item.request.trim() || 'Allow the following actions?'}</p>
+      <div className="request-mode" data-live={item.live}>
+        <Mode live={item.live} />
+        {item.live ? 'Approval can trigger real external calls, change data or incur charges.'
+          : 'No external calls or charges. The action is simulated.'}
+      </div>
+      <div className="workflow-message">
+        <small>Workflow message</small>
+        <p className="request-question" dir="auto">{item.request.trim() || 'No message provided.'}</p>
+      </div>
       <div className="request-data">
         <div>
           <h4>Protected actions</h4>
@@ -104,7 +118,7 @@ export function Approvals({ id }: { id?: string }) {
           <article className="panel" key={item.key}>
             <Request item={item} />
             <footer>
-              <span>One decision for this run and these parameters only.</span>
+              <span><Mode live={item.live} />One decision for this run and these parameters only.</span>
               <button className="secondary" disabled={!!sending || error} onClick={() => decide(item, 'rejected')}>Reject</button>
               <button className="primary" disabled={!!sending || error} onClick={() => decide(item, 'approved')}>Approve</button>
             </footer>
@@ -119,7 +133,7 @@ export function Approvals({ id }: { id?: string }) {
             <details key={item.key} className="decision">
               <summary>
                 <span className="run-status" data-status={item.decision}>{item.decision}</span>
-                <strong>{item.label}</strong>
+                <div><Mode live={item.live} /><strong>{item.label}</strong></div>
                 <span>{item.workflow} · {item.executionId.slice(0, 8)}</span>
                 <time dateTime={item.decidedAt!}>{date.format(new Date(item.decidedAt!))}</time>
                 <Icon name="next" size={16} />

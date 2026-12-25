@@ -26,7 +26,20 @@
   color: var(--muted);
 }
 .request-heading time { margin-left: auto; }
-.request .request-question { font-size: 18px; color: var(--text); white-space: pre-wrap; margin: 22px 0 16px; }
+.request-mode {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: #1a1928;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.request-mode[data-live=true] { border-color: #ffcb78; background: #30251d; }
+.approvals .approval-mode { display: block; color: var(--accent); margin-bottom: 4px; font-size: 14px; }
+.approvals .approval-mode[data-live=true] { color: #ffcb78; }
+.workflow-message small { color: var(--muted); font-size: 12px; }
+.request .request-question { font-size: 16px; color: var(--text); white-space: pre-wrap; margin: 5px 0 16px; }
 .request-data { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .request-data h4 {
   color: var(--muted);

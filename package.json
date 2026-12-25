@@ -9,12 +9,14 @@
     "build": "tsc -b apps/api apps/worker && npm run build -w @agentflow/web",
     "pretest": "tsc -b packages/engine",
     "test": "vitest run",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "e2e": "node scripts/e2e.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "^22.15.0",
     "eslint": "10.17.0",
+    "playwright": "1.66.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
     "vitest": "5.1.2"
