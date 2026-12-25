@@ -1,0 +1,46 @@
+.bar nav svg { display: none; }
+.bar nav { font-size: 13px; gap: 8px; }
+.usage .page-title { flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.usage p, .usage span, .meter-list span, .metrics small, .metrics span { color: var(--muted); line-height: 1.55; }
+.usage > p { margin: 16px 0; }
+.usage .panel-title span { font-size: 12px; }
+.usage .panel > p, .run-usage > p { padding: 18px 24px; }
+.usage-link { display: block; margin-top: 24px; }
+.usage-link > a { display: flex; width: fit-content; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 14px 0 24px; }
+.metrics article { display: flex; flex-direction: column; padding: 19px; gap: 9px; overflow-wrap: anywhere; }
+.metrics strong { font-size: 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+.metrics article:last-child strong { color: var(--mint); }
+.metrics small { display: block; font-size: 12px; margin-top: auto; }
+.run-usage { margin-bottom: 20px; }
+.usage-run, .meter-list li {
+  display: grid; gap: 12px; align-items: center; padding: 17px 24px; overflow-wrap: anywhere;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); font-variant-numeric: tabular-nums;
+}
+.usage-run { grid-template-columns: 1fr 1.4fr auto; }
+.usage-run > span, .meter-list li div:last-child { text-align: right; }
+.usage-run:hover { background: #1b1b2b; }
+.meter-list li + li, .usage li + li, .run-usage .meter-list { border-top: 1px solid var(--border); }
+.meter-list span, .usage-run div span { display: block; font-size: 12px; margin-top: 5px; }
+.executions .usage-line { white-space: normal; overflow-wrap: anywhere; }
+.rates { align-items: start; }
+.rates form { min-width: 0; }
+@media (max-width: 1190px) {
+  .bar { flex-wrap: wrap; padding-top: 14px; }
+  .bar nav { order: 1; flex-basis: 100%; margin: 0; height: auto; flex-wrap: wrap; justify-content: center; gap: 0 12px; }
+  .bar nav a { height: 40px; }
+}
+@media (max-width: 960px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 710px) {
+  .bar nav { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0; font-size: clamp(11px,3.3vw,13px); }
+  .metrics { gap: 9px; }
+  .metrics article { padding: 13px; font-size: 13px; }
+  .metrics strong { font-size: 18px; }
+  .usage-run, .meter-list li { padding: 16px; grid-template-columns: minmax(0,1fr); gap: 9px; }
+  .usage-run > span, .meter-list li div:last-child { text-align: left; }
+  .usage-run svg { display: none; }
+  .usage .panel-title, .run-usage .panel-title { flex-wrap: wrap; }
+  .usage .panel > p, .run-usage > p { padding: 16px; }
+}

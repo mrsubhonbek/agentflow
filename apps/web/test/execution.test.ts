@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canResume, type ExecutionDetail, type ExecutionEvent } from '@agentflow/shared';
+import { canResume, detailUsage, summarize, type ExecutionDetail, type ExecutionEvent } from '@agentflow/shared';
 import { appendEvent, eventText, stepEvents } from '../src/execution.js';
 
 const initial: ExecutionDetail = {
@@ -27,6 +27,35 @@ test('the MCP intent and text are visible once in the active stream until the te
   expect(run.events.slice(2).map(eventText)).toEqual(['post','Published']);
   const done = appendEvent(run, { seq: 5, at: '', status: 'completed', nodeId: 'send' });
   expect(stepEvents(done).get('send')?.status).toBe('completed');
+});
+
+test('a receipt does not change step status; SSE replay, approvals and tool dispatch do not multiply usage', () => {
+  const graph = { nodes: ['agent','mcp','llm'].map((type, i) => ({
+    id: `step${i}`, type: type as 'agent' | 'llm' | 'mcp', data: { label: type, config: {} }, position: { x: 0, y: 0 },
+  })), edges: [] };
+  const started = appendEvent({ ...initial, graph }, { seq: 3, nodeId: 'step0', status: 'running', at: '' });
+  const event: ExecutionEvent = { seq: 4, nodeId: 'step0', status: 'usage', at: '',
+    usage: { input: 3, output: 1, total: 4, cost: '0.000001', source: 'estimate' } };
+  let run = appendEvent(appendEvent(started, event), event);
+  expect(stepEvents(run).get('step0')?.status).toBe('running');
+  for (const status of ['waiting','approved','calling'] as const) {
+    run = appendEvent(run, { seq: run.events.length + 1, nodeId: 'step0', status, at: '', message: 'tool' });
+  }
+  run = appendEvent(run, { seq: 8, nodeId: 'step1', status: 'running', at: '' });
+  expect(summarize(detailUsage(run))).toMatchObject({ steps: 1, total: { value: '4', missing: 0 }, cost: '0.000001' });
+});
+
+test('unknowns remain missing beside genuine zeroes and exact reported and estimated subtotals', () => {
+  const step = { nodeId: 'n', model: 'm', kind: 'openai' as const, provider: 'p' };
+  const data = { input: 1, output: 0, total: 1 };
+  expect(summarize([{ ...step, receipt: null }])).toMatchObject({ cost: null, total: { value: null, missing: 1 } });
+  expect(summarize([
+    { ...step, receipt: null },
+    { ...step, receipt: { ...data, cost: '0.00', source: 'provider' } },
+    { ...step, receipt: { ...data, cost: '0.1', source: 'provider' } },
+    { ...step, receipt: { ...data, cost: '0.2', source: 'estimate' } },
+  ])).toMatchObject({ steps: 4, cost: '0.30', actual: '0.10', estimate: '0.20', unpriced: 1,
+    total: { value: '3', missing: 1 }, output: { value: '0', missing: 1 } });
 });
 
 test('replay ignores duplicate IDs, rejects gaps and only run events close the stream', () => {

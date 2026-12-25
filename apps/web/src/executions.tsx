@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { blocks, canResume, isActive, type Execution } from '@agentflow/shared';
+import { useState } from 'react';
+import { blocks, detailUsage, isActive } from '@agentflow/shared';
+import { RunUsage, usageLine, useHistory } from './usage.js';
 import { eventText, launch, stepEvents, useExecution } from './execution.js';
 import { Icon } from './icons.js';
 import './executions.css';
@@ -7,28 +8,7 @@ import './executions.css';
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 
 function History() {
-  const [items, setItems] = useState<Execution[]>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const request = new AbortController();
-    let timer: number;
-    async function refresh() {
-      try {
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
-        const response = await fetch('/api/executions', { signal });
-        if (!response.ok) throw new Error();
-        const rows: Execution[] = await response.json();
-        if (request.signal.aborted) return;
-        setItems(rows);
-        setError(false);
-        if (rows.some(row => canResume(row.status))) timer = window.setTimeout(refresh, 2000);
-      } catch {
-        if (!request.signal.aborted) setError(true);
-      }
-    }
-    void refresh();
-    return () => { request.abort(); window.clearTimeout(timer); };
-  }, []);
+  const { items, error } = useHistory();
 
   return (
     <>
@@ -42,7 +22,8 @@ function History() {
             <li key={run.id}>
               <a className="run-row" href={`#executions/${run.id}`}>
                 <span className="tile"><Icon name={run.rerunOf ? 'history' : 'play'} /></span>
-                <div><strong>{run.name}</strong><small>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {run.id.slice(0, 8)}</small></div>
+                <div><strong>{run.name}</strong><small>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {run.id.slice(0, 8)}</small>
+                  <small className="usage-line">{usageLine(run)}</small></div>
                 <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
                 <span className="run-status" data-status={run.status}>{run.status}</span>
                 <Icon name="next" size={16} />
@@ -103,6 +84,7 @@ function Detail({ id }: { id: string }) {
         <a href={`#workflows/${run.workflowId}`}>Open workflow <Icon name="external" size={14} /></a>
       </div>
       {notice && connection}
+      <RunUsage live={!!run.live} usage={detailUsage(run)} />
       {[...streams].map(([id, text]) => ['running','calling'].includes(steps.get(id)?.status ?? '') &&
         <section className="panel output-stream" key={id}><h3>{byId.get(id)?.data.label} · Streaming</h3>{text}</section>)}
       {run.status === 'waiting' && <p className="waiting-note">Waiting for human approval.

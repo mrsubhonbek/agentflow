@@ -2,7 +2,7 @@ import {
   BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
-import type { Execution, ExecutionDetail, ExecutionEvent, ModelPlan, WorkflowGraph } from '@agentflow/shared';
+import type { Execution, ExecutionDetail, ExecutionEvent, HistoryRun, ModelPlan, WorkflowGraph } from '@agentflow/shared';
 import { Connections } from './connections';
 import { Models } from './models';
 
@@ -32,6 +32,9 @@ export const executionSchema = `
     PRIMARY KEY (execution_id, seq)
   );
   ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS approval json;
+  ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS usage jsonb;
+  CREATE UNIQUE INDEX IF NOT EXISTS execution_usage ON execution_events(execution_id, node_id)
+    WHERE status='usage';
   -- AF-05 treated waiting/blocked as final. Preserve those events, but allow
   -- a later start and exactly one terminal result when a dependency is released.
   CREATE UNIQUE INDEX IF NOT EXISTS execution_node_terminal ON execution_events(execution_id, node_id)
@@ -46,7 +49,7 @@ export const executionSchema = `
 const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status,
   coalesce((models->>'live')::boolean,false) AS live`;
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
-  node_id AS "nodeId", status, result, message FROM execution_events`;
+  node_id AS "nodeId", status, result, message, usage FROM execution_events`;
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
 
 // Never modify the durable graph or checkpoints. Suppress a sensitive result
@@ -96,6 +99,7 @@ export class ExecutionStore {
       throw new ConflictException('Rerun requires the original execution mode and explicit live consent.');
     }
     const models = rerun ? snapshot.models : await this.models.snapshot(snapshot.graph, live);
+    if (rerun && models?.live) await this.models.refreshRates(models);
 
     // The queued row IS the outbox entry. No Redis operation in the HTTP request.
     const [created] = await this.query<Execution>(`
@@ -110,7 +114,18 @@ export class ExecutionStore {
   }
 
   list() {
-    return this.query<Execution>(`SELECT ${summary} FROM executions ORDER BY created_at DESC, id DESC`);
+    // Both events are unique per run/node. A started model without a receipt
+    // (legacy volume, failure or interruption) stays visible as unknown.
+    return this.query<HistoryRun>(`SELECT ${summary}, ARRAY(
+      SELECT json_build_object('nodeId', s.node_id, 'receipt', u.usage,
+        'provider', x.models->'bindings'->s.node_id->>'provider',
+        'model', x.models->'bindings'->s.node_id->>'model',
+        'kind', x.models->'bindings'->s.node_id->>'kind')
+      FROM jsonb_array_elements(x.graph->'nodes') WITH ORDINALITY AS n(block, position)
+      JOIN execution_events s ON s.execution_id=x.id AND s.node_id=n.block->>'id' AND s.status='running'
+      LEFT JOIN execution_events u ON u.execution_id=x.id AND u.node_id=s.node_id AND u.status='usage'
+      WHERE n.block->>'type' IN ('llm','agent') ORDER BY n.position
+    ) AS usage FROM executions x ORDER BY created_at DESC, id DESC`);
   }
 
   async detail(id: string) {

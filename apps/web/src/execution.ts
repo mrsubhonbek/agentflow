@@ -103,11 +103,15 @@ export function useExecution(id?: string) {
 
 export function stepEvents(run?: ExecutionDetail) {
   const steps = new Map<string, ExecutionEvent>();
-  for (const event of run?.events ?? []) if (event.nodeId && event.status !== 'delta') steps.set(event.nodeId, event);
+  for (const event of run?.events ?? []) {
+    if (event.nodeId && event.status !== 'delta' && event.status !== 'usage') steps.set(event.nodeId, event);
+  }
   return steps;
 }
 
 export function eventText(event: ExecutionEvent) {
+  if (event.status === 'usage') return `${event.usage.total ?? 'Unknown'} tokens · ${
+    event.usage.cost === null ? 'Cost unknown' : `$${event.usage.cost} (${event.usage.source})`}`;
   if (event.nodeId === null || event.status === 'delta' || event.status === 'calling') return event.message;
   const step = event.result;
   if (step?.status === 'failed') return step.message;

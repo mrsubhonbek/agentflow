@@ -1,5 +1,6 @@
 import type { BlockType, WorkflowGraph } from './graph';
 import type { ModelPlan } from './models';
+import type { Receipt, UsageStep } from './usage';
 
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 export type RunContext = Record<string, Value>;
@@ -33,6 +34,7 @@ export type ExecutionStatus = 'queued' | 'running' | 'completed' | 'failed' | 'w
 export type ExecutionEvent = { seq: number; at: string } & (
   | { status: ExecutionStatus; nodeId: null; message?: string | null }
   | { status: 'delta' | 'calling'; nodeId: string; message: string; result?: null }
+  | { status: 'usage'; nodeId: string; usage: Receipt; result?: null }
   | { status: 'running' | StepResult['status'] | Decision; nodeId: string; result?: StepResult | null }
 );
 
@@ -46,6 +48,7 @@ export type Execution = {
   live?: boolean;
 };
 export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[]; models?: ModelPlan | null };
+export type HistoryRun = Execution & { usage: UsageStep[] };
 
 export function isActive(status: ExecutionStatus) {
   return status === 'queued' || status === 'running';

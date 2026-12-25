@@ -1,6 +1,7 @@
 export * from './graph';
 export * from './execution';
 export * from './models';
+export * from './usage';
 
 export type RuntimePolicy = { mode: 'demo'; externalCalls: false } | { mode: 'live'; externalCalls: true };
 

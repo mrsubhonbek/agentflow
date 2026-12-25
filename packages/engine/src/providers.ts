@@ -1,4 +1,5 @@
-import { containsCredential, type ModelBinding, type ProviderKind } from '@agentflow/shared';
+import { containsCredential, type ModelBinding, type ProviderKind, type Receipt } from '@agentflow/shared';
+import { meter } from './usage';
 import { render } from './condition';
 import type { Task } from './types';
 
@@ -65,12 +66,17 @@ export async function* records(body: ReadableStream<Uint8Array>, format: 'sse' |
   }
 }
 
-async function consume(response: Response, kind: ProviderKind, secret: string, emit: Emit) {
+type Report = (usage: Receipt) => Promise<void>;
+
+async function consume(response: Response, binding: ModelBinding, secret: string, emit: Emit, report?: Report) {
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Error('Provider request failed.');
   }
+  const { kind } = binding;
+  const usage = meter(binding);
   let complete = false;
+  let reported = false;
   let output = '';
   let sent = 0;
   let count = 0;
@@ -82,6 +88,13 @@ async function consume(response: Response, kind: ProviderKind, secret: string, e
     }
     const frame: Frame = JSON.parse(data);
     if (frame.error || frame.type === 'error') throw new Error('Provider stream failed.');
+    usage.observe(frame);
+    // The final OpenAI usage chunk can precede a broken [DONE] marker.
+    if (report && !reported && (kind === 'openai' || kind === 'compatible') &&
+        frame.choices?.length === 0 && 'usage' in frame && frame.usage) {
+      await report(usage.receipt());
+      reported = true;
+    }
     let text: string | undefined;
     if (kind === 'anthropic') {
       if (frame.type === 'content_block_delta' && frame.delta?.type === 'text_delta') text = frame.delta.text;
@@ -89,7 +102,7 @@ async function consume(response: Response, kind: ProviderKind, secret: string, e
     } else if (kind === 'gemini') {
       const candidate = frame.candidates?.[0];
       text = candidate?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('');
-      complete = candidate?.finishReason === 'STOP' || candidate?.finishReason === 'MAX_TOKENS';
+      complete ||= candidate?.finishReason === 'STOP' || candidate?.finishReason === 'MAX_TOKENS';
     } else if (kind === 'ollama') {
       text = frame.message?.content;
       complete = frame.done === true;
@@ -111,14 +124,15 @@ async function consume(response: Response, kind: ProviderKind, secret: string, e
       if (ready) await emit(ready);
       sent += ready.length;
     }
-    if (complete) break;
+    if (complete && (kind !== 'gemini' || 'usageMetadata' in frame)) break;
   }
+  if (complete && !reported) await report?.(usage.receipt());
   if (!complete || !output) throw new Error('Incomplete model response.');
   if (sent < output.length) await emit(output.slice(sent));
   return output;
 }
 
-export async function streamModel(binding: ModelBinding, task: Task, secret: string, emit: Emit) {
+export async function streamModel(binding: ModelBinding, task: Task, secret: string, emit: Emit, report?: Report) {
   try {
     const { kind, model, system } = binding;
     const url = endpoint(kind);
@@ -144,12 +158,12 @@ export async function streamModel(binding: ModelBinding, task: Task, secret: str
     } else {
       if (kind !== 'ollama') headers.Authorization = `Bearer ${secret}`;
       const messages = system ? [{ role: 'system', content: system }, user] : [user];
-      body = { model, messages, stream: true };
+      body = { model, messages, stream: true, stream_options: kind === 'ollama' ? undefined : { include_usage: true } };
     }
     const response = await fetch(target, {
       method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(60000),
     });
-    return await consume(response, kind, secret, emit);
+    return await consume(response, binding, secret, emit, report);
   } catch {
     // Never propagate provider bodies, request details or parser diagnostics.
     throw new Error('Model request failed.');

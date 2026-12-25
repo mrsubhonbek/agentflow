@@ -18,13 +18,14 @@ export const modelSchema = `
     provider_id uuid NOT NULL REFERENCES ai_providers(id)
   );
   ALTER TABLE executions ADD COLUMN IF NOT EXISTS models jsonb;
+  ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS rates jsonb;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS tool_ids text[] NOT NULL DEFAULT '{}';
   CREATE TABLE IF NOT EXISTS mcp_connections (id text PRIMARY KEY, descriptor jsonb NOT NULL);
   CREATE UNIQUE INDEX IF NOT EXISTS execution_tool_dispatch
     ON execution_events(execution_id, node_id) WHERE status='calling';
 `;
 
-const providerFields = 'id, name, kind, model, encrypted IS NOT NULL AS "hasKey"';
+const providerFields = 'id, name, kind, model, rates, encrypted IS NOT NULL AS "hasKey"';
 const agentFields = 'id, name, system, provider_id AS "providerId", tool_ids AS "toolIds"';
 type Settings = { providers: (Provider & { revision: string | null; destination: string | null })[]; agents: Agent[] };
 
@@ -103,6 +104,7 @@ export class Models {
     // Omission retains the key; changing the provider type never transfers one.
     const [row] = await this.query<Provider>(id ? `
       UPDATE ai_providers SET name=$2, model=$4, encrypted=coalesce($5,encrypted),
+        rates=CASE WHEN model=$4 THEN rates END,
         revision=coalesce($6,revision), destination=coalesce($7,destination)
       WHERE id=$1 AND kind=$3 RETURNING ${providerFields}` : `
       INSERT INTO ai_providers(id,name,kind,model,encrypted,revision,destination)
@@ -110,6 +112,30 @@ export class Models {
     [id ?? randomUUID(), name.trim(), kind, model, encrypted, encrypted && revision, encrypted && destination]);
     if (!row) throw new ConflictException('Provider not found or type changed.');
     return row;
+  }
+
+  async setRates(id: string, body: unknown) {
+    const { model, rates } = fields(body, ['model','rates']);
+    if (!valid(model, 120)) throw new BadRequestException('Select a model.');
+    if (rates !== null) {
+      const { input, output } = fields(rates, ['input','output']);
+      if (![input, output].every(n => typeof n === 'number' && n >= 0 && n <= 1e6 && Number(n.toFixed(6)) === n)) {
+        throw new BadRequestException('Enter both USD rates from 0 to 1000000, up to six decimal places.');
+      }
+    }
+    const [row] = await this.query<Provider>(
+      `UPDATE ai_providers SET rates=$3 WHERE id=$1 AND model=$2 RETURNING ${providerFields}`, [id, model, rates]);
+    if (!row) throw new ConflictException('Model changed. Reload settings.');
+    return row;
+  }
+
+  // A rerun preserves the model, not an outdated price. Never substitute the
+  // price of another model that now occupies the same configuration.
+  async refreshRates(snapshot: ModelPlan) {
+    const providers = await this.query<Provider>(`SELECT ${providerFields} FROM ai_providers`);
+    for (const binding of Object.values(snapshot.bindings)) {
+      binding.rates = providers.find(p => p.id === binding.providerId && p.model === binding.model)?.rates ?? undefined;
+    }
   }
 
   async agent(body: unknown, id?: string) {
@@ -175,6 +201,7 @@ export class Models {
         providerId: provider.id, provider: provider.name, kind: provider.kind, model: provider.model,
         agent: agent?.name, system: agent?.system, endpoint: live ? destination : undefined,
         revision: live ? provider.revision ?? undefined : undefined,
+        rates: live ? provider.rates ?? undefined : undefined,
       }]);
     }
     return { live, bindings: Object.fromEntries(entries), tools: live ? tools : undefined };

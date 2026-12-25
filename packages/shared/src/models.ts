@@ -1,3 +1,5 @@
+import type { Rates } from './usage';
+
 export const providers = {
   openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini',
   ollama: 'Ollama', compatible: 'OpenAI-compatible',
@@ -5,6 +7,7 @@ export const providers = {
 export type ProviderKind = keyof typeof providers;
 export type Provider = {
   id: string; name: string; kind: ProviderKind; model: string; hasKey: boolean;
+  rates?: Rates | null;
 };
 export type McpTool = {
   id: string; name: string; endpoint: string; inputSchema: Record<string, unknown>; readOnly: boolean;
@@ -20,6 +23,7 @@ export type Catalog = {
 export type ModelBinding = {
   providerId: string; provider: string; kind: ProviderKind; model: string;
   agent?: string; system?: string; endpoint?: string; revision?: string;
+  rates?: Rates;
 };
 export type ModelPlan = {
   live: boolean; bindings: Record<string, ModelBinding>; tools?: Record<string, McpTool[]>;

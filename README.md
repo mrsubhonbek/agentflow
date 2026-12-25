@@ -88,6 +88,29 @@ initializes a session, verifies discovery and calls the named tool with a
    not inherit decisions. Check the external system before manually retrying
    an interrupted action: an unknown outcome is not automatically replayed.
 
+## Usage & Costs
+
+The Dashboard, Usage & Costs and Executions use the same saved history.
+Live model steps are counted when started, not once per stream chunk or
+approval. These are attempts, not proof of a charge. An agent's model proposal
+counts once; the subsequent MCP operation is not another model call. Demo is
+simulated and excluded. Old, interrupted and failed steps without final usage
+remain unknown. Partial totals show the known amounts only.
+
+Token counts come from provider metadata, not text length. OpenAI and
+OpenAI-compatible streams request `stream_options.include_usage`. For costs
+only an explicit numeric `cost_usd` or `cost` with `currency: "USD"` in usage
+metadata is treated as provider-reported. No prices are built in.
+
+In **Settings**, enter input and output USD per million tokens for a provider
+configuration. Zero is an explicit rate; clearing both rates disables estimates.
+When no USD amount is reported and both counts are available and consistent,
+the estimate is `(input tokens × input rate + output tokens × output rate) / 1,000,000`.
+This is a simple two-rate estimate, not an invoice. It does not model tiered
+pricing, cache discounts or external tool fees. Changing a model clears its
+rates. Rates are saved with each new live run, including reruns; changes do
+not reprice completed or waiting runs.
+
 ## Check
 
 Use Node.js 22.14+ on the 22.x line and npm 10. Run the smoke check with the

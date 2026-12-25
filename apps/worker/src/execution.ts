@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
 import { approvalMask, callTool, demoTask, executeWorkflow, nodeTools, openKey, runtimePolicy, streamModel } from '@agentflow/engine';
-import type { Decision, ExecutionStatus, ModelPlan, StepResult, WorkflowGraph } from '@agentflow/shared';
+import type { Decision, ExecutionStatus, ModelPlan, Receipt, StepResult, WorkflowGraph } from '@agentflow/shared';
 
 type Pending = { graph: WorkflowGraph; models: ModelPlan | null; attempts: number; status: 'queued' | 'running' };
 type Checkpoint = { node_id: string; status: string; result: StepResult | null; key: string | null; message: string | null };
@@ -20,16 +20,17 @@ export async function processExecution(client: PoolClient, id: string) {
   // Serialize only commits, not the independent tasks. Each event and its run
   // version become visible in the same statement, in gap-free cursor order.
   let writes = Promise.resolve();
-  function record(status: ExecutionStatus | StepResult['status'] | 'delta' | 'calling', nodeId?: string, result?: StepResult, message?: string) {
+  function record(status: ExecutionStatus | StepResult['status'] | 'delta' | 'calling' | 'usage',
+    nodeId?: string, result?: StepResult, message?: string, usage?: Receipt) {
     writes = writes.then(async () => {
       await client.query(`
         WITH changed AS (
           UPDATE executions SET seq = seq + 1, status = CASE WHEN $2::text IS NULL THEN $3 ELSE status END
           WHERE id = $1 AND ($2::text IS NOT NULL OR $3::text = 'running' OR status = 'running') RETURNING seq
         )
-        INSERT INTO execution_events(execution_id, seq, node_id, status, result, message)
-          SELECT $1, seq, $2, $3, $4, $5 FROM changed`,
-        [id, nodeId, status, result && JSON.stringify(result), message]);
+        INSERT INTO execution_events(execution_id, seq, node_id, status, result, message, usage)
+          SELECT $1, seq, $2, $3, $4, $5, $6 FROM changed`,
+        [id, nodeId, status, result && JSON.stringify(result), message, usage]);
     });
     return writes;
   }
@@ -103,19 +104,20 @@ export async function processExecution(client: PoolClient, id: string) {
         key = openKey(credential.encrypted, binding.revision);
       }
       const tools = nodeTools(models, nodeId);
+      const report = (usage: Receipt) => record('usage', nodeId, undefined, undefined, usage);
       if (type === 'agent' && tools.length) {
         const choices = tools.map(({ id, name, inputSchema }) => ({ id, name, inputSchema }));
         const system = `${binding.system}\nChoose one MCP tool. Respond only with JSON ` +
           `{"tool":"id","arguments":{}} matching its schema. Choices: ${JSON.stringify(choices)}`;
         // Do not stream unvalidated model proposals into the journal.
-        const proposal = await streamModel({ ...binding, system }, task, key, async () => {});
+        const proposal = await streamModel({ ...binding, system }, task, key, async () => {}, report);
         if (key) JSON.parse(proposal, (field, value) => {
           if (field.includes(key) || (typeof value === 'string' && value.includes(key))) throw new Error('Unsafe proposal.');
           return value;
         });
         return proposal;
       }
-      return { simulated: false, text: await streamModel(binding, task, key, emit) };
+      return { simulated: false, text: await streamModel(binding, task, key, emit, report) };
     },
     async invokeTool(nodeId, tool, call) {
       if (dispatched.has(nodeId) || !runtimePolicy.externalCalls) throw new Error('Uncertain tool outcome.');

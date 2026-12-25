@@ -10,9 +10,11 @@ import { Editor } from './editor/editor.js';
 import { Executions } from './executions.js';
 import { Approvals } from './approvals.js';
 import { Settings, Tools } from './models.js';
+import { CostSettings, Usage } from './usage.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' :
+    location.hash === '#usage' ? 'Usage & Costs' : location.hash === '#settings' ? 'Settings' :
     location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
     /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
@@ -46,6 +48,8 @@ function Navigation({ page }: { page: string }) {
           <a href="#approvals" aria-current={page.startsWith('#approvals') ? 'page' : undefined}>
             <Icon name="approval" />Approvals
           </a>
+          <a href="#usage" aria-current={page === 'Usage & Costs' ? 'page' : undefined}>Usage &amp; Costs</a>
+          <a href="#settings" aria-current={page === 'Settings' ? 'page' : undefined}>Settings</a>
         </nav>
         <div className="environment">
           <span className="workspace"><Icon name="box" />Local workspace</span>
@@ -131,7 +135,7 @@ function App() {
   const dashboard = page === 'Dashboard';
   const executions = page.startsWith('#executions');
   const approvals = page.startsWith('#approvals');
-  const settings = page === 'Agents' || page === 'AI Providers' || page === 'MCP Tools';
+  const settings = ['Agents', 'AI Providers', 'MCP Tools', 'Usage & Costs', 'Settings'].includes(page);
   const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows';
   const unsaved = useRef(false);
 
@@ -178,6 +182,8 @@ function App() {
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
   const navigation = <Navigation page={page} />;
+  if (page === 'Usage & Costs') return <>{navigation}<Usage /></>;
+  if (page === 'Settings') return <>{navigation}<CostSettings /></>;
   if (page === 'MCP Tools') return <>{navigation}<Tools /></>;
   if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
   if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} /></>;
@@ -220,6 +226,7 @@ function App() {
                 {create}
               </div>
             </section>
+            <Usage compact />
             <div className="overview">
               <section className="panel">
                 <div className="panel-title">

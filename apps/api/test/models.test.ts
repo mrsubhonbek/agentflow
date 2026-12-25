@@ -77,3 +77,20 @@ test('only the operator defines tools; connection and agent forms cannot supply 
   await expect(api.addAgent({ ...agent, toolIds: ['disconnected'] }, json)).rejects.toMatchObject({ status: 400 });
   expect(query).toHaveBeenCalledTimes(1);
 });
+
+test.each([{}, [], { input: 1 }, { input: '2', output: 2 }, { input: 0, output: -1 },
+  { input: 1e-7, output: 0 }, { input: 2, output: 4, extra: true }])('invalid price %# never reaches storage', async rates => {
+  const { api, query } = setup();
+  await expect(api.rates(providerId, { model: provider.model, rates }, json)).rejects.toMatchObject({ status: 400 });
+  expect(query).not.toHaveBeenCalled();
+});
+
+test('rate changes are scoped to one configuration and expected model, not to the current name', async () => {
+  const { api, query } = setup();
+  const rates = { input: 0, output: 0.000001 };
+  query.mockResolvedValueOnce({ rows: [] });
+  await expect(api.rates(providerId, { model: 'stale', rates }, json)).rejects.toMatchObject({ status: 409 });
+  expect(query.mock.calls[0][1]).toEqual([providerId, 'stale', rates]);
+  query.mockResolvedValueOnce({ rows: [{ ...provider, rates: null }] });
+  await expect(api.rates(providerId, { model: provider.model, rates: null }, json)).resolves.toMatchObject({ rates: null });
+});

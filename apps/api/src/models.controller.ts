@@ -31,6 +31,11 @@ export class ModelsController {
     return this.models.provider(json(body, mime), id);
   }
 
+  @Put('providers/:id/rates')
+  rates(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('content-type') mime?: string) {
+    return this.models.setRates(id, json(body, mime));
+  }
+
   @Post('agents')
   addAgent(@Body() body: unknown, @Headers('content-type') mime?: string) {
     return this.models.agent(json(body, mime));
