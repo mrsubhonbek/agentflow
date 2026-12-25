@@ -1,7 +1,7 @@
 import {
   BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
-import { validateWorkflow } from '@agentflow/engine';
+import { approvalMask, validateWorkflow } from '@agentflow/engine';
 import type { Execution, ExecutionDetail, ExecutionEvent, WorkflowGraph } from '@agentflow/shared';
 import { Connections } from './connections';
 
@@ -30,14 +30,40 @@ export const executionSchema = `
     message text,
     PRIMARY KEY (execution_id, seq)
   );
-  CREATE UNIQUE INDEX IF NOT EXISTS execution_node_phase
-    ON execution_events(execution_id, node_id, (status = 'running')) WHERE node_id IS NOT NULL;
+  ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS approval json;
+  -- AF-05 treated waiting/blocked as final. Preserve those events, but allow
+  -- a later start and exactly one terminal result when a dependency is released.
+  CREATE UNIQUE INDEX IF NOT EXISTS execution_node_terminal ON execution_events(execution_id, node_id)
+    WHERE node_id IS NOT NULL AND status IN ('completed','skipped','failed');
+  CREATE UNIQUE INDEX IF NOT EXISTS execution_node_progress ON execution_events(execution_id, node_id, status)
+    WHERE node_id IS NOT NULL AND status IN ('running','waiting','blocked');
+  CREATE UNIQUE INDEX IF NOT EXISTS execution_decision
+    ON execution_events(execution_id, node_id, (approval->>'key')) WHERE approval IS NOT NULL;
+  DROP INDEX IF EXISTS execution_node_phase;
 `;
 
 const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status`;
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
   node_id AS "nodeId", status, result, message FROM execution_events`;
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean };
+
+// Never modify the durable graph or checkpoints. Suppress a sensitive result
+// rather than passing its rendered request/output to the console or SSE.
+function tracePreview(graph: WorkflowGraph) {
+  if (!graph.nodes.some(node => node.type === 'approval')) return (event: ExecutionEvent) => event;
+  const mask = approvalMask(graph);
+  for (const { data } of graph.nodes) {
+    data.label = mask(data.label);
+    for (const [name, text] of Object.entries(data.config)) data.config[name] = mask(text);
+  }
+  return (event: ExecutionEvent): ExecutionEvent => {
+    if (event.nodeId !== null && event.result) {
+      const text = JSON.stringify(event.result);
+      if (mask(text) !== text) return { ...event, result: null };
+    }
+    return event;
+  };
+}
 
 @Injectable()
 export class ExecutionStore {
@@ -87,15 +113,16 @@ export class ExecutionStore {
         FROM (${events} WHERE execution_id = $1) e) AS events
       FROM executions WHERE id = $1`, [id]);
     if (!run) throw new NotFoundException('Execution not found.');
+    run.events = run.events.map(tracePreview(run.graph));
     return run;
   }
 
   async cursor(id: string, after: number) {
-    const [run] = await this.query<{ seq: number; status: Execution['status'] }>(
-      'SELECT seq, status FROM executions WHERE id = $1', [id]);
+    const [run] = await this.query<{ seq: number; status: Execution['status']; graph: WorkflowGraph }>(
+      'SELECT seq, status, graph FROM executions WHERE id = $1', [id]);
     if (!run) throw new NotFoundException('Execution not found.');
     if (after > run.seq) throw new BadRequestException('Unknown event ID.');
-    return run;
+    return { seq: run.seq, status: run.status, preview: tracePreview(run.graph) };
   }
 
   read(id: string, after: number) {

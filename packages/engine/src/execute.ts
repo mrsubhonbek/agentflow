@@ -1,4 +1,5 @@
 import { blocks } from '@agentflow/shared';
+import { approvalFor } from './approval';
 import { render } from './condition';
 import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
 import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
@@ -94,14 +95,29 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
 
   const initial = structuredClone(options.context ?? {});
   const hooks = { ...options, checkpoints: new Map(options.checkpoints) };
+  const approvals = options.approvals && {
+    executionId: options.approvals.executionId, decisions: new Map(options.approvals.decisions),
+    graph: { nodes: order.map(step => step.node), edges: order.flatMap(step => step.outgoing) },
+  };
   const tasks = new Map<string, Promise<StepResult>>();
   for (const step of order) {
     // Await only direct predecessors, not an entire topological level.
     const parents = step.incoming.map(edge => tasks.get(edge.source)!);
     const result = Promise.all(parents).then(async results => {
       const saved = hooks.checkpoints.get(step.node.id);
-      if (saved) return saved;
-      const finished = await runStep(step, results, initial, hooks);
+      // Recheck the gate against the actual parent data, even if it completed
+      // just before a crash. A cached output is not itself a permission.
+      const recheck = step.node.type === 'approval' && (saved?.status === 'waiting' || saved?.status === 'completed');
+      if (saved && saved.status !== 'blocked' && !recheck) return saved;
+      let finished = await runStep(step, results, initial, recheck ? { ...hooks, onStart: undefined } : hooks);
+      if (finished.status === 'waiting' && approvals) {
+        const { executionId, graph, decisions } = approvals;
+        const decision = decisions.get(approvalFor(executionId, graph, finished).key);
+        const { nodeId, input, context } = finished;
+        if (decision === 'approved') finished = { nodeId, status: 'completed', output: input, context };
+        if (decision === 'rejected') finished = { nodeId, status: 'failed', message: 'Rejected by reviewer.' };
+      }
+      if (saved?.status === finished.status) return finished;
       if (hooks.onResult) await hooks.onResult(structuredClone(finished));
       return finished;
     });
@@ -110,5 +126,5 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
   const steps = await Promise.all(tasks.values());
   const failed = steps.some(step => step.status === 'failed');
   const waiting = steps.some(step => step.status === 'waiting');
-  return { status: failed ? 'failed' : waiting ? 'waiting' : 'completed', steps };
+  return { status: waiting ? 'waiting' : failed ? 'failed' : 'completed', steps };
 }

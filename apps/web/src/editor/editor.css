@@ -179,6 +179,8 @@
 .step-skipped { --state: 'Skipped'; --glow: #bebed4; opacity: .65; }
 .step-blocked { --state: 'Blocked'; --glow: #bebed4; }
 .step-waiting { --state: 'Waiting'; --glow: #ffcb78; }
+.step-approved { --state: 'Approved'; --glow: var(--mint); }
+.step-rejected { --state: 'Rejected'; --glow: #ff94a6; }
 .step-failed { --state: 'Failed'; --glow: #ff94a6; }
 .step-invalid { --state: 'Check settings'; --glow: #ff94a6; }
 .canvas [class*="step-"] .block { border-color: var(--glow); }
@@ -241,6 +243,8 @@
 .console .error { color: #ff989f; }
 .console p button { color: var(--accent); margin-left: 8px; }
 .console a { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--accent); margin-left: auto; }
+.console .review-link { color: #ffcb78; }
+.console > div { flex-wrap: wrap; }
 .run-log { height: min(17dvh, 154px); overflow: auto; margin-top: 10px; scrollbar-width: thin; }
 .run-log li {
   display: grid;

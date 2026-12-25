@@ -190,6 +190,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
           <h2><Icon name="terminal" size={16} />Console</h2>
           {run ? <>
             <span className="run-status" data-status={run.status}>{run.status}</span>
+            {run.status === 'waiting' && <a className="review-link" href={`#approvals/${run.id}`}>Review</a>}
             <a href={`#executions/${run.id}`}>Run details <Icon name="external" size={14} /></a>
           </> : <span>{nodes.length} block{nodes.length === 1 ? '' : 's'} · {edges.length} connection{edges.length === 1 ? '' : 's'}</span>}
         </div>

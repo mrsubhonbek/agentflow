@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isActive, type Execution, type ExecutionDetail, type ExecutionEvent, type WorkflowGraph } from '@agentflow/shared';
+import { canResume, type Execution, type ExecutionDetail, type ExecutionEvent, type WorkflowGraph } from '@agentflow/shared';
 
 export type LaunchError = { message: string; nodeId?: string };
 
@@ -55,7 +55,7 @@ export function useExecution(id?: string) {
       timer = window.setTimeout(() => run ? subscribe() : load(), 750 * failures);
     }
     function subscribe() {
-      if (!isActive(run.status)) return;
+      if (!canResume(run.status)) return;
       const source = new EventSource(`/api/executions/${id}/events?after=${run.events.length}`);
       stream = source;
       source.onopen = () => setConnection('open');
@@ -64,7 +64,7 @@ export function useExecution(id?: string) {
           run = appendEvent(run, JSON.parse(event.data));
           failures = 0;
           setDetail(run);
-          if (!isActive(run.status)) source.close();
+          if (!canResume(run.status)) source.close();
         } catch {
           reconnect();
         }

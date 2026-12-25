@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { blocks, isActive, type Execution } from '@agentflow/shared';
+import { blocks, canResume, isActive, type Execution } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution } from './execution.js';
 import { Icon } from './icons.js';
 import './executions.css';
@@ -21,7 +21,7 @@ function History() {
         if (request.signal.aborted) return;
         setItems(rows);
         setError(false);
-        if (rows.some(row => isActive(row.status))) timer = window.setTimeout(refresh, 2000);
+        if (rows.some(row => canResume(row.status))) timer = window.setTimeout(refresh, 2000);
       } catch {
         if (!request.signal.aborted) setError(true);
       }
@@ -97,7 +97,15 @@ function Detail({ id }: { id: string }) {
         <a href={`#workflows/${run.workflowId}`}>Open workflow <Icon name="external" size={14} /></a>
       </div>
       {notice && connection}
-      {run.status === 'waiting' && <p className="waiting-note">Waiting for human approval. No decision has been made.</p>}
+      {run.status === 'waiting' && <p className="waiting-note">Waiting for human approval.
+        {' '}<a href={`#approvals/${id}`}>Review requests →</a></p>}
+      {run.events.filter(event => event.status === 'approved' || event.status === 'rejected').map(event => (
+        <p className="decision-note" key={event.seq}>
+          <span className="run-status" data-status={event.status}>{event.status}</span>
+          {byId.get(event.nodeId!)?.data.label} · {date.format(new Date(event.at))}
+          <a href={`#approvals/${id}`}>Decision history</a>
+        </p>
+      ))}
       {last?.nodeId === null && last.message && <p role="alert">{last.message}</p>}
       <section className="panel">
         <div className="panel-title"><h2>Execution trace</h2><span>{ordered.length} blocks</span></div>

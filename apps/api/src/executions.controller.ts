@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isActive, parseGraph } from '@agentflow/shared';
+import { canResume, parseGraph } from '@agentflow/shared';
 import { ExecutionStore } from './execution.store';
 
 function requestGraph(body: unknown, mime?: string, rerun = false) {
@@ -55,7 +55,7 @@ export class ExecutionsController {
     if (typeof cursor !== 'string' || !/^\d{1,10}$/.test(cursor)) throw new BadRequestException('Invalid event ID.');
     let seq = Number(cursor);
     const run = await this.store.cursor(id, seq);
-    if (seq === run.seq && !isActive(run.status)) {
+    if (seq === run.seq && !canResume(run.status)) {
       response.writeHead(204).end();
       return;
     }
@@ -70,9 +70,9 @@ export class ExecutionsController {
         const batch = await this.store.read(id, seq);
         for (const event of batch) {
           if (response.destroyed) return;
-          response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
+          response.write(`id: ${event.seq}\ndata: ${JSON.stringify(run.preview(event))}\n\n`);
           seq = event.seq;
-          if (event.nodeId === null && !isActive(event.status)) return;
+          if (event.nodeId === null && !canResume(event.status)) return;
           while (response.writableNeedDrain && !response.destroyed) await delay(50);
         }
         if (Date.now() - heartbeat > 15000) {

@@ -39,6 +39,9 @@ function exact(value: unknown, keys: string[]): value is Record<string, unknown>
 
 // Only known, non-credential fields are accepted. Reject recognizable pasted credentials too.
 const credential = /(?:\b(?:api[_ -]?key|password|secret|(?:access[_ -]?)?token|authorization)\s*["']?\s*[:=]\s*\S|bearer\s+\S+|-----BEGIN [\w ]*PRIVATE KEY|(?:sk-|ghp_|github_pat_)[\w-]{12,}|:\/\/[^/\s:]+:[^/\s]+@)/i;
+export function containsCredential(value: string) {
+  return credential.test(value);
+}
 function text(value: unknown, limit: number): value is string {
   return typeof value === 'string' && value.length <= limit &&
     !/[\0\uD800-\uDFFF]/u.test(value) && !credential.test(value);

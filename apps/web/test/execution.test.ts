@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { ExecutionDetail, ExecutionEvent } from '@agentflow/shared';
+import { canResume, type ExecutionDetail, type ExecutionEvent } from '@agentflow/shared';
 import { appendEvent, stepEvents } from '../src/execution.js';
 
 const initial: ExecutionDetail = {
@@ -18,4 +18,25 @@ test('replay ignores duplicate IDs, rejects gaps and only run events close the s
   expect(stepEvents(updated).get('out')?.status).toBe('completed');
   expect(appendEvent(updated, { seq: 5, at: '', status: 'completed', nodeId: null }).status).toBe('completed');
   expect(initial.events).toHaveLength(2);
+});
+
+test('waiting stays subscribed; decision history survives the transition back to queued and running', () => {
+  const events: ExecutionEvent[] = [
+    { seq: 3, at: '', nodeId: 'gate', status: 'waiting' },
+    { seq: 4, at: '', nodeId: null, status: 'waiting' },
+    { seq: 5, at: '', nodeId: 'gate', status: 'approved' },
+    { seq: 6, at: '', nodeId: null, status: 'queued' },
+    { seq: 7, at: '', nodeId: null, status: 'running' },
+    { seq: 8, at: '', nodeId: 'gate', status: 'completed' },
+  ];
+  let run = initial;
+  for (const event of events) {
+    run = appendEvent(run, event);
+    expect(canResume(run.status)).toBe(true);
+    expect(appendEvent(run, event)).toBe(run);
+  }
+  expect(stepEvents(run).get('gate')?.status).toBe('completed');
+  expect(run.events.filter(e => e.status === 'approved')).toHaveLength(1);
+  expect(canResume('failed')).toBe(false);
+  expect(canResume('completed')).toBe(false);
 });
