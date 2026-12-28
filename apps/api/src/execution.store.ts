@@ -22,6 +22,7 @@ export const executionSchema = `
     attempts integer NOT NULL DEFAULT 0,
     seq integer NOT NULL DEFAULT 1
   );
+  ALTER TABLE executions ADD COLUMN IF NOT EXISTS example boolean NOT NULL DEFAULT false;
   CREATE INDEX IF NOT EXISTS executions_pending ON executions(created_at)
     WHERE status IN ('queued','running');
   CREATE TABLE IF NOT EXISTS execution_events (
@@ -50,7 +51,7 @@ export const executionSchema = `
 `;
 
 const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status,
-  coalesce((models->>'live')::boolean,false) AS live`;
+  example, coalesce((models->>'live')::boolean,false) AS live`;
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
   node_id AS "nodeId", status, result, message, usage FROM execution_events`;
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
@@ -120,7 +121,7 @@ export class ExecutionStore {
     return created;
   }
 
-  list() {
+  list(examples = false) {
     // Both events are unique per run/node. A started model without a receipt
     // (legacy volume, failure or interruption) stays visible as unknown.
     return this.query<HistoryRun>(`SELECT ${summary}, ARRAY(
@@ -132,7 +133,7 @@ export class ExecutionStore {
       JOIN execution_events s ON s.execution_id=x.id AND s.node_id=n.block->>'id' AND s.status='running'
       LEFT JOIN execution_events u ON u.execution_id=x.id AND u.node_id=s.node_id AND u.status='usage'
       WHERE n.block->>'type' IN ('llm','agent') ORDER BY n.position
-    ) AS usage FROM executions x ORDER BY created_at DESC, id DESC`);
+    ) AS usage FROM executions x WHERE x.example=$1 ORDER BY created_at DESC, id DESC`, [examples]);
   }
 
   async detail(id: string) {

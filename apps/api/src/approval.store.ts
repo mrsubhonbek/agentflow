@@ -5,6 +5,7 @@ import { Connections } from './connections';
 
 type RequestRow = {
   id: string;
+  example: boolean;
   name: string;
   graph: WorkflowGraph;
   models: ModelPlan | null;
@@ -20,9 +21,11 @@ export class ApprovalStore {
 
   // The original waiting event is the durable request, including for AF-05 volumes.
   // Never look up the mutable workflow or accept action parameters from the client.
-  async list(id?: string, nodeId?: string): Promise<ApprovalEntry[]> {
+  async list(scope: boolean | { id: string; nodeId: string } = false): Promise<ApprovalEntry[]> {
+    // A decision addresses the exact execution in either collection.
+    const targeted = typeof scope !== 'boolean';
     const { rows } = await this.connections.postgres.query<RequestRow>(`
-      SELECT x.id, x.name, x.graph, x.models, w.result AS waiting, w.at AS requested,
+      SELECT x.id, x.example, x.name, x.graph, x.models, w.result AS waiting, w.at AS requested,
         x.status IN ('waiting','queued','running') AND NOT EXISTS (
           SELECT 1 FROM execution_events t WHERE t.execution_id=x.id AND t.node_id=w.node_id
             AND t.status IN ('completed','failed','skipped')
@@ -32,8 +35,8 @@ export class ApprovalStore {
             AND d.approval IS NOT NULL ORDER BY d.seq DESC) AS decisions
       FROM execution_events w JOIN executions x ON x.id=w.execution_id
       WHERE w.status='waiting' AND w.node_id IS NOT NULL
-        AND ($1::uuid IS NULL OR x.id=$1) AND ($2::text IS NULL OR w.node_id=$2)
-      ORDER BY w.at DESC`, [id, nodeId]).catch(() => {
+        AND ${targeted ? 'x.id=$1 AND w.node_id=$2' : 'x.example=$1'}
+      ORDER BY w.at DESC`, targeted ? [scope.id, scope.nodeId] : [scope]).catch(() => {
       throw new ServiceUnavailableException('Approval storage is unavailable.');
     });
     const entries: ApprovalEntry[] = [];
@@ -41,7 +44,8 @@ export class ApprovalStore {
       // The execution snapshot owns the mode, even for historical decisions.
       // Runs predating model snapshots could only run in Demo.
       const base = {
-        workflow: approvalText(row.name), requestedAt: row.requested.toISOString(), live: row.models?.live === true,
+        workflow: approvalText(row.name), requestedAt: row.requested.toISOString(),
+        live: row.models?.live === true, example: row.example,
       };
       for (const { approval, status, at } of row.decisions) {
         entries.push({ ...approval, ...base, decision: status, decidedAt: at });
@@ -56,7 +60,7 @@ export class ApprovalStore {
   }
 
   async decide(id: string, nodeId: string, key: string, decision: Decision) {
-    const pending = (await this.list(id, nodeId)).find(item => !item.decision && item.key === key);
+    const pending = (await this.list({ id, nodeId })).find(item => !item.decision && item.key === key);
     if (!pending) throw new ConflictException('This approval is no longer pending.');
     // Both events and the outbox transition commit together. The unique decision
     // index rolls back the complete statement if two clients race on the same key.

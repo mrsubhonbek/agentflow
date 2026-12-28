@@ -18,6 +18,7 @@ export type Approval = {
 };
 export type ApprovalEntry = Approval & {
   live: boolean;
+  example: boolean;
   workflow: string;
   requestedAt: string;
   decision: Decision | null;
@@ -47,6 +48,8 @@ export type Execution = {
   createdAt: string;
   status: ExecutionStatus;
   live?: boolean;
+  // Origin of the execution, not its mode. A rerun is a user execution.
+  example?: boolean;
 };
 export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[]; models?: ModelPlan | null };
 export type HistoryRun = Execution & { usage: UsageStep[] };

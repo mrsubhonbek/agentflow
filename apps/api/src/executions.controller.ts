@@ -41,8 +41,8 @@ export class ExecutionsController {
 
   @Get('executions')
   @Header('Cache-Control', 'no-store')
-  list() {
-    return this.store.list();
+  list(@Query('examples') examples?: string) {
+    return this.store.list(examples === 'true');
   }
 
   @Get('executions/:id')

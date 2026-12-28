@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Get, Header, Headers, Param, ParseUUIDPipe, Post, UnsupportedMediaTypeException,
+  BadRequestException, Body, Controller, Get, Header, Headers, Param, ParseUUIDPipe, Post, Query, UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { ApprovalStore } from './approval.store';
 
@@ -9,8 +9,8 @@ export class ApprovalsController {
 
   @Get('approvals')
   @Header('Cache-Control', 'no-store')
-  list() {
-    return this.store.list();
+  list(@Query('examples') examples?: string) {
+    return this.store.list(examples === 'true');
   }
 
   @Post('executions/:id/approvals/:nodeId')
