@@ -1,7 +1,7 @@
-import { blocks, hasDemoBindings, isDemoId, type ModelBinding, type ToolCall, type WorkflowGraph } from '@agentflow/shared';
+import { blocks, hasDemoBindings, isDemoId, simulateModel, type ModelBinding, type ToolCall, type WorkflowGraph } from '@agentflow/shared';
 import { approvalFor, approvalMask } from './approval';
 import { actionTools, blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
-import { simulateModel, simulateTool } from './demo';
+import { simulateTool } from './demo';
 import { render } from './condition';
 import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
 import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
