@@ -3,6 +3,7 @@ export * from './execution';
 export * from './models';
 export * from './usage';
 export * from './demo';
+export * from './dashboard';
 
 export type RuntimePolicy = { mode: 'demo'; externalCalls: false } | { mode: 'live'; externalCalls: true };
 

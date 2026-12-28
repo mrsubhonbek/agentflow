@@ -5,6 +5,7 @@ import {
   demoCatalog, detailHistory, summarizeHistory, type Approval, type ExecutionDetail, type StepResult,
 } from '@agentflow/shared';
 import type { Connections } from '../src/connections';
+import { dashboardPeriod, dashboardSummary } from '../src/dashboard';
 import { demoWorkflows } from '../src/demo';
 import { seedDemoHistory } from '../src/demo-history';
 import { Models } from '../src/models';
@@ -70,6 +71,15 @@ test('seed batches contain complete offline journeys, including real checkpoints
   expect(summary.demo?.steps).toBe(runs.reduce((count, r) => count + r.events.filter(e =>
     e.status === 'running' && r.graph.nodes.some(n => n.id === e.nodeId && ['llm', 'agent'].includes(n.type))).length, 0));
   expect(summary.live).toBeNull();
+  const dashboard = dashboardSummary('examples', dashboardPeriod(new Date(now)), history, summary.statuses, []);
+  expect(dashboard).toMatchObject({
+    runs: 180, completed: 153, failed: 21, waiting: 6, successRate: 153 / 174,
+    costs: { steps: 444, cost: summary.demo?.cost, coverage: 'complete' },
+  });
+  expect(dashboard.activity.map(({ date, hours }) => ({
+    date, runs: hours.reduce((sum, n) => sum + n, 0),
+  }))).toEqual(summary.activity);
+  expect(dashboard.providers.reduce((sum, p) => sum + p.steps, 0)).toBe(summary.demo?.steps);
   expect(summarizeHistory(history, 'demo').runs).toBe(0);
   expect(new Set(runs.map(r => r.workflowId))).toEqual(new Set(demoWorkflows.map(w => w.id)));
   for (const { id, graph, events, models, createdAt, status } of runs) {

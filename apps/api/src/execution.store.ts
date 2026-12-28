@@ -3,10 +3,11 @@ import {
 } from '@nestjs/common';
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
 import {
-  hasDemoBindings, historyRun, isDemoId, type Execution, type ExecutionDetail, type ExecutionEvent,
+  hasDemoBindings, historyRun, isDemoId, type DashboardEvent, type DashboardScope, type Execution, type ExecutionDetail, type ExecutionEvent,
   type HistoryFacts, type HistoryRun, type ModelPlan, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
+import { dashboardPeriod, dashboardSummary } from './dashboard';
 import { Models } from './models';
 
 // Installed after workflows, including on volumes created before live execution.
@@ -55,6 +56,13 @@ const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", c
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
   node_id AS "nodeId", status, result, message, usage FROM execution_events`;
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
+type HistoryRow = Omit<Execution, 'createdAt'> & { createdAt: Date | string; lastEventAt: Date | string } &
+  Pick<HistoryFacts, 'phases' | 'attempts'>;
+
+function projectHistory({ phases, attempts, lastEventAt, createdAt, ...run }: HistoryRow) {
+  return historyRun({ ...run, createdAt: new Date(createdAt).toISOString() },
+    { phases, attempts, lastEventAt: new Date(lastEventAt).toISOString() });
+}
 
 // Never modify the durable graph or checkpoints. Suppress a sensitive result
 // rather than passing its rendered request/output to the console or SSE.
@@ -121,12 +129,9 @@ export class ExecutionStore {
     return created;
   }
 
-  async list(examples = false): Promise<HistoryRun[]> {
-    // One snapshot, one row per run. Only phase boundaries and started models
-    // leave the database; no prompts, responses, credentials or checkpoints.
-    type Row = Omit<Execution, 'createdAt'> & { createdAt: Date; lastEventAt: Date } &
-      Pick<HistoryFacts, 'phases' | 'attempts'>;
-    const rows = await this.query<Row>(`SELECT ${summary},
+  // One row per run. Only phase boundaries and started models leave the
+  // database; no prompts, responses, credentials or checkpoints.
+  private static readonly history = `SELECT ${summary},
       (SELECT at FROM execution_events WHERE execution_id=x.id AND seq=x.seq) AS "lastEventAt",
       ARRAY(SELECT json_build_object('at', at, 'status', status) FROM execution_events
         WHERE execution_id=x.id AND node_id IS NULL ORDER BY seq) AS phases,
@@ -148,9 +153,39 @@ export class ExecutionStore {
         FROM execution_events WHERE execution_id=x.id AND node_id=s.node_id AND seq>s.seq
       ) a
       WHERE n.block->>'type' IN ('llm','agent') ORDER BY n.position
-    ) AS attempts FROM executions x WHERE x.example=$1 ORDER BY created_at DESC, id DESC`, [examples]);
-    return rows.map(({ phases, attempts, lastEventAt, createdAt, ...run }) =>
-      historyRun({ ...run, createdAt: createdAt.toISOString() }, { phases, attempts, lastEventAt: lastEventAt.toISOString() }));
+    ) AS attempts FROM executions x`;
+
+  async list(examples = false): Promise<HistoryRun[]> {
+    const rows = await this.query<HistoryRow>(`${ExecutionStore.history}
+      WHERE x.example=$1 ORDER BY created_at DESC, id DESC`, [examples]);
+    return rows.map(projectHistory);
+  }
+
+  async dashboard(scope: DashboardScope) {
+    const period = dashboardPeriod(new Date());
+    // One statement: an approval cannot change the queue between the history
+    // and feed reads. Older runs can still be active or receive a decision.
+    const [snapshot] = await this.query<{
+      history: HistoryRow[]; events: DashboardEvent[]; waiting: number; queued: number; running: number;
+    }>(`
+      WITH scoped AS (
+        SELECT id, workflow_id, created_at, status FROM executions
+        WHERE example=$1 AND coalesce((models->>'live')::boolean,false)=$2
+          AND created_at < $4
+      )
+      SELECT count(*) FILTER (WHERE status='waiting')::int AS waiting,
+        count(*) FILTER (WHERE status='queued')::int AS queued,
+        count(*) FILTER (WHERE status='running')::int AS running,
+        ARRAY(SELECT row_to_json(h) FROM (
+          ${ExecutionStore.history} WHERE x.id IN (SELECT id FROM scoped WHERE created_at >= $3)
+        ) h) AS history,
+        ARRAY(SELECT json_build_object('executionId', x.id, 'workflowId', x.workflow_id,
+          'seq', e.seq, 'at', e.at, 'status', e.status)
+          FROM execution_events e JOIN scoped x ON x.id=e.execution_id
+          WHERE e.at >= $3 AND e.at < $4 AND (e.node_id IS NULL OR e.status IN ('approved','rejected'))
+          ORDER BY e.at DESC, e.execution_id DESC, e.seq DESC LIMIT 10) AS events
+      FROM scoped`, [scope === 'examples', scope === 'live', period.from, period.toExclusive]);
+    return dashboardSummary(scope, period, snapshot.history.map(projectHistory), snapshot, snapshot.events);
   }
 
   async detail(id: string) {

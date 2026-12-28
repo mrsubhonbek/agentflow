@@ -45,6 +45,15 @@ export class ExecutionsController {
     return this.store.list(examples === 'true');
   }
 
+  @Get('dashboard')
+  @Header('Cache-Control', 'no-store')
+  dashboard(@Query('scope') scope: string = 'examples') {
+    if (scope !== 'examples' && scope !== 'demo' && scope !== 'live') {
+      throw new BadRequestException('Expected dashboard scope: examples, demo or live.');
+    }
+    return this.store.dashboard(scope);
+  }
+
   @Get('executions/:id')
   @Header('Cache-Control', 'no-store')
   detail(@Param('id', ParseUUIDPipe) id: string) {
