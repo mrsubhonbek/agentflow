@@ -3,6 +3,7 @@ import { blocks, detailHistory, isActive, type HistoryRun } from '@agentflow/sha
 import { RunUsage, usageLine } from './usage.js';
 import { duration, More, shortId, useHistory } from './history.js';
 import { eventText, launch, stepEvents, useExecution } from './execution.js';
+import { Replay } from './replay-page.js';
 import { Icon } from './icons.js';
 import './executions.css';
 
@@ -65,8 +66,8 @@ function History() {
   </>;
 }
 
-function Detail({ id }: { id: string }) {
-  const { run, notice, reconnect } = useExecution(id);
+function Detail({ id, replay }: { id: string; replay: boolean }) {
+  const { run, notice, reconnect } = useExecution(id, !replay);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   async function rerun() {
@@ -81,6 +82,7 @@ function Detail({ id }: { id: string }) {
   }
   const connection = <p role="status">{notice || 'Loading execution…'} {reconnect && <button onClick={reconnect}>Retry</button>}</p>;
   if (!run) return connection;
+  if (replay) return <Replay run={run} />;
   const history = detailHistory(run);
   const steps = stepEvents(run);
   const streams = new Map<string, string>();
@@ -95,6 +97,7 @@ function Detail({ id }: { id: string }) {
       <a className="back" href="#executions"><Icon name="back" />Executions</a>
       <div className="page-title">
         <h1>{run.name}</h1>
+        <a className="secondary replay-link" href={`#executions/${id}/replay`}><Icon name="play" />Replay</a>
         <button className="primary" disabled={starting || isActive(run.status)} onClick={rerun}>
           <Icon name="history" />{starting ? 'Starting…' : 'Rerun snapshot'}
         </button>
@@ -157,6 +160,6 @@ function Detail({ id }: { id: string }) {
   );
 }
 
-export function Executions({ id }: { id?: string }) {
-  return <main className="container executions">{id ? <Detail id={id} /> : <History />}</main>;
+export function Executions({ id, replay = false }: { id?: string; replay?: boolean }) {
+  return <main className={`container executions${replay ? ' replay' : ''}`}>{id ? <Detail id={id} replay={replay} /> : <History />}</main>;
 }

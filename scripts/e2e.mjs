@@ -348,6 +348,107 @@ async function exercise(page, mobile) {
   assert.deepEqual(chatRequests, []);
   assert.deepEqual(errors, []);
   console.log('PASS local Playground, model and temperature, context, streaming, cancel, reset, no requests');
+
+  // Change only our new template copy, after its run. Replay must never read
+  // the changed workflow, subscribe to live events, or dispatch another action.
+  const api = async path => {
+    const response = await fetch(`${origin}/api/${path}`);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const runs = await api('executions');
+  const savedRun = runs.find(run => run.workflowId === created.id);
+  const graphPath = `workflows/${created.id}/graph`;
+  const { graph } = await api(graphPath);
+  const trigger = graph.nodes.find(n => n.type === 'trigger');
+  const oldLabel = trigger.data.label;
+  trigger.data.label = 'Changed after execution';
+  const edit = await fetch(`${origin}/api/${graphPath}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(graph),
+  });
+  assert.equal(edit.status, 200);
+  assert.deepEqual((await api(graphPath)).graph, graph);
+  const details = await Promise.all([first, second, savedRun.id].map(id => api(`executions/${id}`)));
+  const [approved, rejected, historical] = details;
+  const replayRequests = [];
+  const capture = request => replayRequests.push(`${request.method()} ${request.url()}`);
+  const timeline = page.getByRole('slider', { name: 'Replay time' });
+  const inspect = page.getByLabel('Inspect node');
+  const panel = page.locator('.replay-inspect');
+  async function replay(run) {
+    await nav('Executions');
+    await press(row(run.id));
+    await status('.run-meta', run.status);
+    page.on('request', capture);
+    await link('Replay');
+    await page.getByRole('heading', { name: 'Execution Replay' }).waitFor();
+    await page.locator('.replay .block').first().waitFor();
+    assert.equal(await page.locator('.replay .block').count(), run.graph.nodes.length);
+    assert.equal(await page.locator('.replay .react-flow__node.draggable, .replay .connectable').count(), 0);
+    assert.equal(await timeline.inputValue(), '0');
+  }
+  function readOnly(run) {
+    page.off('request', capture);
+    assert.deepEqual(replayRequests.splice(0), [`GET ${origin}/api/executions/${run.id}`]);
+  }
+  const seek = event => timeline.fill(String(Date.parse(event.at) - Date.parse(approved.createdAt)));
+  await replay(approved);
+  await button('0.5x');
+  await button('Play');
+  await status('.replay-player', 'running');
+  await button('Pause');
+  const paused = await timeline.inputValue();
+  assert.ok(Number(paused) > 0);
+  await button('2x');
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 150)));
+  assert.equal(await timeline.inputValue(), paused);
+  await seek(approved.events.filter(e => ['brief', 'check'].includes(e.nodeId) && e.status === 'running').at(-1));
+  await page.locator('.replay .step-running').nth(1).waitFor();
+  assert.equal(await page.locator('.replay .react-flow__edge.animated').count(), 2);
+  await button('Write brief');
+  assert.equal(await inspect.inputValue(), 'brief');
+  assert.match(await panel.innerText(), /Atlas/);
+  await seek(approved.events.find(e => e.nodeId === 'brief' && e.status === 'delta'));
+  await panel.getByText('Streaming', { exact: true }).waitFor();
+  await seek(approved.events.find(e => e.nodeId === null && e.status === 'waiting'));
+  await status('.replay-player', 'waiting');
+  await inspect.selectOption('review');
+  assert.match(await panel.innerText(), /Share the release brief/);
+  assert.doesNotMatch(await panel.innerText(), /approved|Decision/i);
+  await button('Next event');
+  await status('.replay-inspect', 'approved');
+  await button('Previous event');
+  await status('.replay-inspect', 'waiting');
+  await button('4x');
+  await button('Play');
+  await status('.replay-player', 'completed');
+  await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
+  assert.equal(await timeline.inputValue(), await timeline.getAttribute('max'));
+  assert.match(await panel.innerText(), /Decision\s+approved/);
+  await inspect.selectOption('sent');
+  assert.match(await panel.innerText(), /airplane mode/);
+  await timeline.press('Home');
+  await status('.replay-inspect', 'pending');
+  assert.doesNotMatch(await panel.innerText(), /airplane mode/);
+  readOnly(approved);
+  await replay(rejected);
+  await timeline.press('End');
+  await status('.replay-player', 'failed');
+  await inspect.selectOption('review');
+  assert.match(await panel.innerText(), /Decision\s+rejected[\s\S]*Rejected by reviewer/);
+  await inspect.selectOption('post');
+  await status('.replay-inspect', 'blocked');
+  readOnly(rejected);
+  await replay(historical);
+  assert.equal(await page.locator('.replay .block[data-block="trigger"] strong').innerText(), oldLabel);
+  await timeline.press('End');
+  assert.doesNotMatch(await page.locator('.replay').innerText(), /Changed after execution/);
+  readOnly(historical);
+  assert.deepEqual(await api('executions'), runs);
+  for (const run of details) assert.deepEqual(await api(`executions/${run.id}`), run);
+  assert.deepEqual(await api(graphPath), await edit.json());
+  assert.deepEqual(errors, []);
+  console.log('PASS read-only Replay, timing, parallel streams, approval, rejection, original snapshot and unchanged history');
 }
 
 const browser = await chromium.launch();

@@ -22,7 +22,7 @@ const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
     /^#usage(\/(live|demo))?$/.test(location.hash) ? location.hash : location.hash === '#settings' ? 'Settings' :
     location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
-    /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
+    /^#(executions(\/[\w-]+(\/replay)?)?|approvals(\/[\w-]+)?)$/.test(location.hash) ? location.hash : 'Dashboard');
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
 function Navigation({ page }: { page: string }) {
@@ -200,7 +200,7 @@ function App() {
   if (page === 'Settings') return <>{navigation}<CostSettings /></>;
   if (page === 'MCP Tools') return <>{navigation}<Tools /></>;
   if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
-  if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} /></>;
+  if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} replay={page.split('/')[2] === 'replay'} /></>;
   if (approvals) return <>{navigation}<Approvals key={page} id={page.split('/')[1]} /></>;
 
   const create = (

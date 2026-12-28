@@ -32,7 +32,7 @@ export function appendEvent(run: ExecutionDetail, event: ExecutionEvent): Execut
   };
 }
 
-export function useExecution(id?: string) {
+export function useExecution(id?: string, follow = true) {
   const [detail, setDetail] = useState<ExecutionDetail>();
   const [connection, setConnection] = useState<'open' | 'missing' | 'lost' | 'retrying'>('open');
   const [retry, setRetry] = useState(0);
@@ -81,7 +81,7 @@ export function useExecution(id?: string) {
         if (request.signal.aborted) return;
         setDetail(run);
         setConnection('open');
-        subscribe();
+        if (follow) subscribe();
       } catch {
         reconnect();
       }
@@ -92,7 +92,7 @@ export function useExecution(id?: string) {
       stream?.close();
       window.clearTimeout(timer);
     };
-  }, [id, retry]);
+  }, [id, retry, follow]);
   return {
     run: detail?.id === id ? detail : undefined,
     notice: { open: '', missing: 'Execution not found.', lost: 'Connection lost.', retrying: 'Reconnecting…' }[connection],
