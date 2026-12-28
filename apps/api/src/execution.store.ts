@@ -3,8 +3,8 @@ import {
 } from '@nestjs/common';
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
 import {
-  hasDemoBindings, isDemoId, type Execution, type ExecutionDetail, type ExecutionEvent,
-  type HistoryRun, type ModelPlan, type WorkflowGraph,
+  hasDemoBindings, historyRun, isDemoId, type Execution, type ExecutionDetail, type ExecutionEvent,
+  type HistoryFacts, type HistoryRun, type ModelPlan, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
 import { Models } from './models';
@@ -121,19 +121,36 @@ export class ExecutionStore {
     return created;
   }
 
-  list(examples = false) {
-    // Both events are unique per run/node. A started model without a receipt
-    // (legacy volume, failure or interruption) stays visible as unknown.
-    return this.query<HistoryRun>(`SELECT ${summary}, ARRAY(
-      SELECT json_build_object('nodeId', s.node_id, 'receipt', u.usage,
+  async list(examples = false): Promise<HistoryRun[]> {
+    // One snapshot, one row per run. Only phase boundaries and started models
+    // leave the database; no prompts, responses, credentials or checkpoints.
+    type Row = Omit<Execution, 'createdAt'> & { createdAt: Date; lastEventAt: Date } &
+      Pick<HistoryFacts, 'phases' | 'attempts'>;
+    const rows = await this.query<Row>(`SELECT ${summary},
+      (SELECT at FROM execution_events WHERE execution_id=x.id AND seq=x.seq) AS "lastEventAt",
+      ARRAY(SELECT json_build_object('at', at, 'status', status) FROM execution_events
+        WHERE execution_id=x.id AND node_id IS NULL ORDER BY seq) AS phases,
+      ARRAY(SELECT json_build_object('nodeId', s.node_id, 'type', n.block->>'type', 'receipt', u.usage,
+        'startedAt', s.at, 'waitingAt', a.waiting, 'endedAt', a.ended, 'outcome', a.outcome,
+        'characters', coalesce(a.characters, 0),
+        'agentId', CASE WHEN n.block->>'type'='agent' THEN x.models->'bindings'->s.node_id->>'agentId' END,
         'provider', x.models->'bindings'->s.node_id->>'provider',
         'model', x.models->'bindings'->s.node_id->>'model',
         'kind', x.models->'bindings'->s.node_id->>'kind')
       FROM jsonb_array_elements(x.graph->'nodes') WITH ORDINALITY AS n(block, position)
       JOIN execution_events s ON s.execution_id=x.id AND s.node_id=n.block->>'id' AND s.status='running'
       LEFT JOIN execution_events u ON u.execution_id=x.id AND u.node_id=s.node_id AND u.status='usage'
+      CROSS JOIN LATERAL (
+        SELECT max(at) FILTER (WHERE status='waiting') AS waiting,
+          max(at) FILTER (WHERE status IN ('completed','failed')) AS ended,
+          max(status) FILTER (WHERE status IN ('completed','failed')) AS outcome,
+          sum(char_length(message)) FILTER (WHERE status='delta') AS characters
+        FROM execution_events WHERE execution_id=x.id AND node_id=s.node_id AND seq>s.seq
+      ) a
       WHERE n.block->>'type' IN ('llm','agent') ORDER BY n.position
-    ) AS usage FROM executions x WHERE x.example=$1 ORDER BY created_at DESC, id DESC`, [examples]);
+    ) AS attempts FROM executions x WHERE x.example=$1 ORDER BY created_at DESC, id DESC`, [examples]);
+    return rows.map(({ phases, attempts, lastEventAt, createdAt, ...run }) =>
+      historyRun({ ...run, createdAt: createdAt.toISOString() }, { phases, attempts, lastEventAt: lastEventAt.toISOString() }));
   }
 
   async detail(id: string) {

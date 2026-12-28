@@ -33,7 +33,8 @@ test('a receipt does not change step status; SSE replay, approvals and tool disp
   const graph = { nodes: ['agent','mcp','llm'].map((type, i) => ({
     id: `step${i}`, type: type as 'agent' | 'llm' | 'mcp', data: { label: type, config: {} }, position: { x: 0, y: 0 },
   })), edges: [] };
-  const started = appendEvent({ ...initial, graph }, { seq: 3, nodeId: 'step0', status: 'running', at: '' });
+  const started = appendEvent({ ...initial, graph, live: true },
+    { seq: 3, nodeId: 'step0', status: 'running', at: '2026-03-01T10:00:00Z' });
   const event: ExecutionEvent = { seq: 4, nodeId: 'step0', status: 'usage', at: '',
     usage: { input: 3, output: 1, total: 4, cost: '0.000001', source: 'estimate' } };
   let run = appendEvent(appendEvent(started, event), event);

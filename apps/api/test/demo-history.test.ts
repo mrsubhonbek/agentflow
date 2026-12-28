@@ -1,7 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import type { PoolClient } from 'pg';
 import { approvalFor, executeWorkflow } from '@agentflow/engine';
-import { demoCatalog, type Approval, type ExecutionDetail, type StepResult } from '@agentflow/shared';
+import {
+  demoCatalog, detailHistory, summarizeHistory, type Approval, type ExecutionDetail, type StepResult,
+} from '@agentflow/shared';
 import type { Connections } from '../src/connections';
 import { demoWorkflows } from '../src/demo';
 import { seedDemoHistory } from '../src/demo-history';
@@ -56,6 +58,19 @@ test('seed batches contain complete offline journeys, including real checkpoints
   const agents = new Set<string>();
   const outcomes = new Set<string>();
   const runs = [...rows.values()];
+  const history = runs.map(run => detailHistory({
+    ...run, example: true, live: false, name: '', rerunOf: null,
+    events: run.events.map(e => ({ ...e, nodeId: e.nodeId ?? null })) as ExecutionDetail['events'],
+  }));
+  const summary = summarizeHistory(history, 'examples');
+  expect(summary.runs).toBe(180);
+  expect(summary.activity).toHaveLength(30);
+  expect(summary.activity.reduce((total, d) => total + d.runs, 0)).toBe(180);
+  expect(new Set(summary.agents.map(a => a.agentId))).toEqual(new Set(demoCatalog.agents.map(a => a.id)));
+  expect(summary.demo?.steps).toBe(runs.reduce((count, r) => count + r.events.filter(e =>
+    e.status === 'running' && r.graph.nodes.some(n => n.id === e.nodeId && ['llm', 'agent'].includes(n.type))).length, 0));
+  expect(summary.live).toBeNull();
+  expect(summarizeHistory(history, 'demo').runs).toBe(0);
   expect(new Set(runs.map(r => r.workflowId))).toEqual(new Set(demoWorkflows.map(w => w.id)));
   for (const { id, graph, events, models, createdAt, status } of runs) {
     const date = createdAt.slice(0, 10);

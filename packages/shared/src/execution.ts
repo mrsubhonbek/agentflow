@@ -52,7 +52,13 @@ export type Execution = {
   example?: boolean;
 };
 export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[]; models?: ModelPlan | null };
-export type HistoryRun = Execution & { usage: UsageStep[] };
+export type HistoryRun = Execution & {
+  usage: UsageStep[];
+  lastEventAt: string;
+  durationMs: number;
+  activeMs: number;
+  waitingMs: number;
+};
 
 export function isActive(status: ExecutionStatus) {
   return status === 'queued' || status === 'running';
