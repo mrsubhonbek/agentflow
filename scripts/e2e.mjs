@@ -9,8 +9,26 @@ const health = await fetch(`${origin}/api/health`, { redirect: 'error', signal: 
 assert.equal(health.status, 200);
 assert.deepEqual((await health.json()).runtime, { mode: 'demo', externalCalls: false });
 
+// Exercise the saved graph, not a client-supplied binding. A generic "Live
+// unavailable" response would not prove the Demo binding guard ran.
+const workflows = await fetch(`${origin}/api/workflows`, { redirect: 'error' });
+assert.equal(workflows.status, 200);
+const support = (await workflows.json()).find(item => item.name === 'Support triage · Demo');
+const denied = await fetch(`${origin}/api/workflows/${support.id}/executions`, {
+  method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ live: true }), signal: AbortSignal.timeout(5000),
+});
+assert.equal(denied.status, 400);
+assert.equal((await denied.json()).message, 'Demo bindings cannot run live.');
+console.log('PASS API rejects Live for a graph with Demo bindings');
+
 async function exercise(page, mobile) {
   const errors = [];
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    errors.push(`Unexpected request: ${route.request().url()}`);
+    return route.abort();
+  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', r => {
     if (r.status() >= 400 || new URL(r.url()).origin !== origin) errors.push(`${r.status()} ${r.url()}`);
@@ -118,6 +136,74 @@ async function exercise(page, mobile) {
   await page.getByText('Simulation · No charges').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS fresh approval on rerun, rejection blocks tool and output, history preserved', second);
+
+  const nav = name => press(page.locator('nav').getByText(name, { exact: true }));
+  for (const [section, count] of [['Agents', 12], ['AI Providers', 5], ['MCP Tools', 12]]) {
+    await nav(section);
+    await page.getByRole('heading', { name: section, level: 1 }).waitFor();
+    await page.locator('.builtins article').first().waitFor();
+    assert.equal(await page.locator('.builtins article').count(), count);
+    assert.equal(await page.locator('.builtins input, .builtins button').count(), 0);
+  }
+  await nav('Dashboard');
+  const metrics = page.getByRole('region', { name: 'Demo · Simulated costs' });
+  await metrics.waitFor();
+  // Both viewports share a fresh volume; desktop consumes two waiting examples.
+  const waiting = mobile ? 4 : 6;
+  assert.deepEqual(await metrics.locator('strong').allTextContents(),
+    ['180', mobile ? '154' : '153', '81,867', '$0.139617']);
+  await metrics.getByText(`${waiting} waiting`, { exact: false }).waitFor();
+  await link('View executions');
+  async function decideExample(workflow, action, decision, result) {
+    await button('Demo examples');
+    await page.getByLabel('Example status').selectOption('waiting');
+    await press(page.locator('.run-row').filter({ hasText: workflow }).first());
+    await status('.run-meta', 'waiting');
+    await page.getByText('Demo example', { exact: true }).waitFor();
+    const id = page.url().split('/').at(-1);
+    await link('Review requests →');
+    await page.locator('.request-mode').getByText(demoMode).waitFor();
+    await button(action);
+    await status('.decision', decision);
+    await press(page.locator(`.page-title a[href="#executions/${id}"]`));
+    await status('.run-meta', result);
+    await status('.decision-note', decision);
+    return id;
+  }
+  await decideExample('Team planning · Demo', 'Reject', 'rejected', 'failed');
+  await nav('Executions');
+  const example = await decideExample(support.name, 'Approve', 'approved', 'completed');
+  await nav('Approvals');
+  await page.getByRole('button', { name: `Demo examples · ${waiting - 2}` }).waitFor();
+  const saved = page.locator('.decision').filter({ has: page.locator(`a[href="#executions/${example}"]`) });
+  await press(saved.locator('summary'));
+  await press(saved.getByRole('link'));
+  await status('.decision-note', 'approved');
+  await button('Rerun snapshot');
+  await status('.run-meta', 'waiting');
+  const rerun = page.url().split('/').at(-1);
+  assert.notEqual(rerun, example);
+  await page.locator(`.run-meta a[href="#executions/${example}"]`).waitFor();
+  await page.getByText('My run · Demo', { exact: true }).waitFor();
+  assert.equal(await page.locator('.decision-note').count(), 0);
+  await link('Review requests →');
+  await button('Reject');
+  await status('.decision', 'rejected');
+  await link(`Run ${rerun.slice(0, 8)}`);
+  await status('.run-meta', 'failed');
+  await nav('Executions');
+  await button('My runs');
+  await row(rerun).locator('[data-status="failed"]').waitFor();
+  assert.equal(await row(example).count(), 0);
+  await nav('Usage & Costs');
+  await metrics.getByText(`${waiting - 2} waiting`, { exact: false }).waitFor();
+  await button('My Demo');
+  await page.locator(`.usage-run[href="#executions/${rerun}"]`).waitFor();
+  await button('Live');
+  await page.getByText('No live model steps', { exact: true }).waitFor();
+  assert.equal(await page.locator('.metrics strong').first().innerText(), '0');
+  assert.deepEqual(errors, []);
+  console.log('PASS catalog, example decisions, independent Demo rerun and usage scopes', example, rerun);
 }
 
 const browser = await chromium.launch();

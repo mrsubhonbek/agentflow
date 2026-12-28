@@ -19,19 +19,52 @@ the first build (images and npm dependencies). From the repository root:
 docker compose up --build -d --wait
 ```
 
-Open [AgentFlow](http://127.0.0.1:43180), choose **Workflows → Release brief · Demo**
-and press **Run**. No Node installation, provider account, API key or MCP
-server is needed. The default worker runs on an internal network and makes no external runtime
-calls. Demo runs incur no model charges.
+Open [AgentFlow](http://127.0.0.1:43180). No Node installation, provider
+account, API key or MCP server is needed. The default worker runs on an
+internal network. Demo makes no external runtime calls and incurs no charges.
 
-Stop with `docker compose down`. This keeps your workflows, history and
-credentials. Start again with the same command as above. The example is
-added once by ID, including on an existing volume. Restarts preserve your
-edits; a workflow with the same name is not overwritten.
+- **Explore a run:** on **Dashboard**, choose **View executions → Demo examples**.
+  Filter by **Waiting**, open a run and choose **Review requests →**. Check
+  **Demo · Simulation only**, inspect the action, then **Approve** or **Reject**.
+  Follow the **Run** link for the result. Find the decision again under
+  **Approvals → Demo examples**.
+- **Start from a graph:** open **Workflows → Release brief · Demo** and press
+  **Run**. The [walkthrough](#demo-walkthrough) explains each branch.
+
+Stop with `docker compose down` (without `-v`). Start again with the same
+command as above to keep your data and credentials.
 
 > **Local use only.** This is a single-user workspace without authentication.
 > Anyone who can reach the API can read data and make approval decisions.
 > Keep it on loopback. Do not expose it through a public port or reverse proxy.
+
+## Built-in Demo and existing workspaces
+
+**Workflows** includes six editable local graphs: Release brief, Market
+research, Support triage, Document review, Revenue report and Team planning.
+**Save** changes your copy, not past snapshots. **My workflows** lists the
+graphs you create, even if they share a name with an example.
+
+**Agents**, **AI Providers** and **MCP Tools** open on a read-only catalog
+of 12 agents, five simulated providers and 12 local tools. Select them in
+the editor's **Inspector**. Tool arguments are editable; a simulated search,
+query or message never accesses a real service. Built-ins take no keys,
+connections or rates. A workflow with a built-in binding cannot run live.
+Switch to **My workspace** to manage your own configurations.
+
+The initial **Demo examples** history contains 180 runs across 30 days,
+including failures and six waiting for review. These are stored snapshots,
+not a rolling feed. Decisions update the examples. **Rerun snapshot** creates
+a separate Demo run under **My runs** and requires a new decision at review.
+Use **My runs** in Executions or Approvals for your own activity.
+
+**Upgrading from AF-10:** keep the same Compose project name and both the
+`data` and `credentials` volumes. Back them up together before upgrading,
+then run the Quick Start command with the new code. Startup adds missing
+graphs and examples by ID. It preserves edits to Release brief, same-name
+user records, runs, decisions, configurations, keys and rates. Examples
+use built-in snapshots, not your edited graphs. Restarting does not duplicate
+the history or reset decisions, even if no requests are left pending.
 
 ## Demo walkthrough
 
@@ -97,7 +130,8 @@ not evidence that a run is simulated.
 
 ### Agents and AI Providers
 
-Create a named model configuration in **AI Providers**. In **Agents**, select
+Create a named model configuration in **AI Providers → My workspace**. In
+**Agents → My workspace**, select
 that configuration and enter system instructions. Select an agent or a provider
 in the workflow inspector for each AI Agent or LLM block. Save and run in Demo
 to simulate the workflow. Inputs and context are available to templates such
@@ -149,7 +183,7 @@ subset supported by Ajv 6). No command transport or redirects. The worker
 initializes a session, verifies discovery and calls the named tool with a
 15-second total timeout. JSON and SSE responses with text results are supported.
 
-1. In **MCP Tools**, inspect the destination and schema and choose **Connect**.
+1. In **MCP Tools → My workspace**, inspect the destination and schema and choose **Connect**.
    This saves the binding locally; discovery happens only during live execution.
    A changed descriptor needs reconnecting.
 2. Select the tool in an **MCP Tool** block and supply a JSON object such as
@@ -166,14 +200,20 @@ initializes a session, verifies discovery and calls the named tool with a
 
 ## Usage & Costs
 
-The Dashboard, Usage & Costs and Executions use the same saved history.
+Dashboard and **Usage & Costs** show three separate views of saved history:
+**Demo examples** for built-in snapshots, **My Demo** for your simulated
+runs and reruns, and **Live** for live runs only. **Demo · Simulated costs**
+and Demo token counts are synthetic, use no provider rates and never enter
+Live totals. Agent statistics distinguish examples from your own Demo runs
+by the saved agent ID, not by display name.
+
 Live model steps are counted when started, not once per stream chunk or
 approval. These are attempts, not proof of a charge. An agent's model proposal
-counts once; the subsequent MCP operation is not another model call. Demo is
-simulated and excluded. Old, interrupted and failed steps without final usage
+counts once; the subsequent MCP operation is not another model call.
+Old, interrupted and failed steps without final usage
 remain unknown. Partial totals show the known amounts only.
 
-Token counts come from provider metadata, not text length. OpenAI and
+Live token counts come from provider metadata, not text length. OpenAI and
 OpenAI-compatible streams request `stream_options.include_usage`. For costs
 only an explicit numeric `cost_usd` or `cost` with `currency: "USD"` in usage
 metadata is treated as provider-reported. No prices are built in.
@@ -191,8 +231,9 @@ not reprice completed or waiting runs.
 
 Use Node.js 22.14+ on the 22.x line and npm 10. The [CI workflow](.github/workflows/ci.yml)
 runs the following checks. Use a **disposable** Compose project and a free
-port: the browser tests create workflows, runs and decisions. They expect
-the original example. Do not point them at your regular workspace.
+port: the browser tests create workflows, runs and decisions. They require
+fresh volumes with the original graphs and undecided example requests.
+Do not point them at your regular workspace.
 
 ```sh
 npm ci
@@ -213,8 +254,10 @@ to include system libraries. `down -v` **deletes the selected project's data
 and credentials**. Use it only for the disposable stack, even after a failure.
 
 Vitest checks the engine and application logic with test doubles. Smoke checks
-the built web bundle, API, database, Redis and worker. Playwright exercises
+the built web bundle, API, database, Redis, worker, Demo catalog and history
+separation. Playwright exercises
 the real local Demo stack in desktop and touch-enabled mobile Chromium
 viewports. It creates and saves a parallel graph, checks streaming and merged
-results, then approves the example and rejects a fresh rerun. These tests do
+results, then approves Release brief and rejects a fresh rerun. It also checks
+the Live guard, catalog, example decisions, reruns and cost views. These tests do
 not verify external credentials, live provider behavior or real MCP effects.
