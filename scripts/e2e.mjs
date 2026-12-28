@@ -304,6 +304,50 @@ async function exercise(page, mobile) {
   assert.deepEqual(await template(), original);
   assert.deepEqual(errors, []);
   console.log('PASS template search, category, preview, independent copy, edit, save, reload, run', created.id);
+
+  await link('Back to workflows');
+  await page.getByText('Built-in Demo · 6').waitFor();
+  const chatRequests = [];
+  page.on('request', request => chatRequests.push(request.url()));
+  await nav('Playground');
+  await page.getByRole('heading', { name: 'Agent Playground' }).waitFor();
+  const agent = page.getByRole('combobox', { name: 'Agent' });
+  const model = page.getByRole('combobox', { name: 'Demo model' });
+  assert.equal(await agent.locator('option').count(), 12);
+  assert.equal(await model.locator('option').count(), 5);
+  await agent.selectOption({ label: 'Orion' });
+  assert.equal(await model.inputValue(), 'demo:provider:ollama');
+  await model.selectOption({ label: 'Demo Gemini' });
+  await page.getByRole('slider').press('End');
+  const message = page.getByRole('textbox', { name: 'Message' });
+  const send = async text => {
+    await message.fill(text);
+    if (mobile) await button('Send');
+    else await message.press('Enter');
+  };
+  const answers = page.locator('.chat-answer');
+  const chatMetrics = page.locator('.chat-metrics');
+  await send('[25,50,75]');
+  await chatMetrics.first().waitFor();
+  assert.match(await answers.first().innerText(), /Orion · Demo Gemini.*mean 50[\s\S]*competing explanations/);
+  assert.match(await chatMetrics.first().innerText(), /\d+ Demo tokens[\s\S]*\d+ ms/);
+  await send('What was the mean?');
+  await chatMetrics.nth(1).waitFor();
+  assert.match(await answers.nth(1).innerText(), /What was the mean\? — \[25,50,75\].*mean 50/);
+  await send('Cancel this turn '.repeat(15));
+  await page.locator('.chat-answer.streaming').filter({ hasText: 'Orion' }).waitFor();
+  await button('Cancel');
+  assert.equal(await answers.count(), 2);
+  await button('Reset chat');
+  assert.equal(await message.inputValue(), '');
+  await send('Fresh conversation · Привет');
+  await chatMetrics.first().waitFor();
+  assert.equal(await answers.count(), 1);
+  assert.match(await answers.innerText(), /No numeric series supplied/);
+  assert.doesNotMatch(await answers.innerText(), /Previous reply|Cancel this|25,50,75/);
+  assert.deepEqual(chatRequests, []);
+  assert.deepEqual(errors, []);
+  console.log('PASS local Playground, model and temperature, context, streaming, cancel, reset, no requests');
 }
 
 const browser = await chromium.launch();

@@ -14,9 +14,11 @@ import { CostSettings, Usage } from './usage.js';
 import { demoWorkflowIds } from './demo.js';
 import { Dashboard } from './dashboard.js';
 import { Templates } from './templates.js';
+import { Playground } from './playground-page.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' : location.hash === '#templates' ? 'Templates' :
+    location.hash === '#playground' ? 'Agent Playground' :
     /^#usage(\/(live|demo))?$/.test(location.hash) ? location.hash : location.hash === '#settings' ? 'Settings' :
     location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
@@ -37,6 +39,9 @@ function Navigation({ page }: { page: string }) {
           </a>
           <a href="#templates" aria-current={page === 'Templates' ? 'page' : undefined}>
             <Icon name="layers" />Templates
+          </a>
+          <a href="#playground" aria-current={page === 'Agent Playground' ? 'page' : undefined}>
+            <Icon name="spark" />Playground
           </a>
           <a href="#agents" aria-current={page === 'Agents' ? 'page' : undefined}>
             <Icon name="agent" />Agents
@@ -142,7 +147,8 @@ function App() {
   const approvals = page.startsWith('#approvals');
   const usage = page.startsWith('#usage');
   const settings = usage || ['Agents', 'AI Providers', 'MCP Tools', 'Settings'].includes(page);
-  const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows' && page !== 'Templates';
+  const library = page === 'Templates' || page === 'Agent Playground';
+  const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows' && !library;
   const unsaved = useRef(false);
 
   useEffect(() => {
@@ -163,7 +169,7 @@ function App() {
   useEffect(() => {
     if (editor) return;
     document.title = `${executions ? 'Executions' : approvals ? 'Approvals' : usage ? 'Usage & Costs' : page} · AgentFlow`;
-    if (executions || approvals || settings || page === 'Templates') return;
+    if (executions || approvals || settings || library) return;
     const request = new AbortController();
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
     setItems(undefined);
@@ -184,10 +190,11 @@ function App() {
         .catch(() => { if (!request.signal.aborted) setHealth(null); });
     }
     return () => request.abort();
-  }, [page, dashboard, editor, executions, approvals, settings, usage, attempt]);
+  }, [page, dashboard, editor, executions, approvals, settings, library, usage, attempt]);
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
   const navigation = <Navigation page={page} />;
+  if (page === 'Agent Playground') return <>{navigation}<Playground /></>;
   if (page === 'Templates') return <>{navigation}<Templates /></>;
   if (usage) return <>{navigation}<Usage key={page} initial={page === '#usage/live' ? 'live' : page === '#usage/demo' ? 'demo' : 'examples'} /></>;
   if (page === 'Settings') return <>{navigation}<CostSettings /></>;
