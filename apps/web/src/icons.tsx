@@ -1,4 +1,7 @@
 const paths = {
+  check: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  refresh: 'M20 5v5h-5M4 19v-5h5M4 9a8.5 8.5 0 0 1 16 1M20 15a8.5 8.5 0 0 1-16-1',
   play: 'M6 4v16l13-8z',
   history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',
   dashboard: 'M3 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5H3z M14 3h6a1 1 0 0 1 1 1v9h-7z M3 13h7v8H4a1 1 0 0 1-1-1z M14 17h7v3a1 1 0 0 1-1 1h-6z',

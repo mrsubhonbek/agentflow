@@ -105,7 +105,7 @@ function Metrics({ items, scope }: { items: HistoryRun[]; scope: Scope }) {
   </section>;
 }
 
-export function Usage({ compact = false, initial = 'examples' }: { compact?: boolean; initial?: Scope }) {
+export function Usage({ initial = 'examples' }: { initial?: Scope }) {
   const { examples, user } = useHistory();
   const [scope, setScope] = useState<Scope>(initial);
   const [limit, setLimit] = useState(15);
@@ -120,12 +120,10 @@ export function Usage({ compact = false, initial = 'examples' }: { compact?: boo
             {key === 'examples' ? 'Demo examples' : key === 'demo' ? 'My Demo' : 'Live'}
           </button>)}
       </div>
-      {compact && <a href={scope === 'examples' ? '#usage' : `#usage/${scope}`}>Usage &amp; Costs <Icon name="arrow" /></a>}
     </div>
     {source.error ? <p role="alert">Usage unavailable. <button onClick={source.refresh}>Retry</button></p>
       : items ? <Metrics items={items} scope={scope} /> : <p role="status">Loading usage…</p>}
   </>;
-  if (compact) return <section className="usage-link">{overview}</section>;
   return <main className="container usage">
     <div className="page-title"><h1>Usage &amp; Costs</h1>
       {scope === 'live' && <a className="secondary" href="#settings"><Icon name="settings" />Set rates</a>}</div>

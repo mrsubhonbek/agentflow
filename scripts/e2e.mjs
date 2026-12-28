@@ -145,14 +145,51 @@ async function exercise(page, mobile) {
     assert.equal(await page.locator('.builtins article').count(), count);
     assert.equal(await page.locator('.builtins input, .builtins button').count(), 0);
   }
-  await nav('Dashboard');
-  const metrics = page.getByRole('region', { name: 'Demo · Simulated costs' });
-  await metrics.waitFor();
   // Both viewports share a fresh volume; desktop consumes two waiting examples.
   const waiting = mobile ? 4 : 6;
+  const requests = [];
+  const record = request => requests.push(new URL(request.url()).pathname);
+  page.on('request', record);
+  const [snapshot] = await Promise.all([
+    page.waitForResponse(r => r.url() === `${origin}/api/dashboard?scope=examples`),
+    nav('Dashboard'),
+  ]);
+  const data = await snapshot.json();
+  const kpis = page.getByRole('region', { name: 'Run metrics' });
+  await kpis.waitFor();
+  // The seed ends two minutes before startup. Across UTC midnight the
+  // first five examples can be outside the dashboard, but not Usage.
+  const rolledOver = data.activity.at(-1).runs === 0;
+  assert.equal(data.runs, rolledOver ? 175 : 180);
+  if (!rolledOver) assert.equal(data.completed, mobile ? 154 : 153);
+  assert.equal(data.waiting, waiting);
+  const ms = Math.round(data.averageDurationMs);
+  const average = ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.floor(ms / 1000) % 60} s`;
+  assert.deepEqual(await kpis.locator('strong').allTextContents(),
+    [String(data.runs), `${(data.successRate * 100).toFixed(1)}%`, average, String(waiting)]);
+  await kpis.getByText(`${data.completed} completed`, { exact: false }).waitFor();
+  await page.locator('.spend').getByText('Demo · Simulated costs').waitFor();
+  assert.equal(await page.locator('.spend-total strong').innerText(), `$${data.costs.cost}`);
+  const slider = page.getByRole('slider', { name: 'Activity by day' });
+  await slider.press('Home');
+  assert.match(await slider.getAttribute('aria-valuetext'), rolledOver ? /9 runs$/ : /5 runs$/);
+  assert.equal(await page.locator('.cells i').count(), 720);
+  await page.getByLabel('Heatmap date').selectOption('0');
+  await page.getByLabel('Heatmap hour UTC').selectOption('0');
+  assert.match(await page.locator('.heat output').innerText(), new RegExp(`^${data.activity[0].hours[0]} runs?$`));
+  page.off('request', record);
+  assert.ok(!requests.some(path => ['/api/executions', '/api/approvals'].includes(path)));
+  // The compact summary intentionally omits tokens; keep the exact AF11
+  // token and cost checks on the linked, scoped usage page.
+  await press(page.locator('.spend').getByRole('link', { name: 'Usage & Costs' }));
+  const metrics = page.getByRole('region', { name: 'Demo · Simulated costs' });
+  await metrics.waitFor();
   assert.deepEqual(await metrics.locator('strong').allTextContents(),
     ['180', mobile ? '154' : '153', '81,867', '$0.139617']);
   await metrics.getByText(`${waiting} waiting`, { exact: false }).waitFor();
+  await nav('Dashboard');
+  await kpis.waitFor();
+  console.log('PASS compact dashboard, daily chart, heatmap and linked AF11 totals');
   await link('View executions');
   async function decideExample(workflow, action, decision, result) {
     await button('Demo examples');

@@ -12,6 +12,7 @@ import { Approvals } from './approvals.js';
 import { Settings, Tools } from './models.js';
 import { CostSettings, Usage } from './usage.js';
 import { demoWorkflowIds } from './demo.js';
+import { Dashboard } from './dashboard.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' :
@@ -19,7 +20,6 @@ const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
     location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
     /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
-const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
 function Navigation({ page }: { page: string }) {
@@ -198,56 +198,48 @@ function App() {
   );
   const builtins = items?.filter(item => demoWorkflowIds.has(item.id)) ?? [];
   const mine = items?.filter(item => !demoWorkflowIds.has(item.id)) ?? [];
+  const workflows = items === undefined ? <p role="status">Loading workflows…</p> : items === null ? (
+    <section className="panel empty" role="alert">
+      <h2>Can’t load workflows</h2>
+      <p>Check your local services and try again.</p>
+      <button className="secondary" onClick={() => setAttempt(attempt + 1)}>Retry</button>
+    </section>
+  ) : dashboard ? (
+    <section className="panel">
+      <div className="panel-title">
+        <h2>Recent workflows</h2>
+        <a href="#workflows">View all <Icon name="arrow" size={16} /></a>
+      </div>
+      <WorkflowList items={items} dashboard open={setDialog} />
+    </section>
+  ) : <>
+    <h2 className="section-label">My workflows · {mine.length}</h2>
+    {mine.length ? <WorkflowList items={mine} dashboard={false} open={setDialog} />
+      : <p className="scope-note">Create your own workflow or open an editable Demo below.</p>}
+    <h2 className="section-label">Built-in Demo · {builtins.length}</h2>
+    <p className="scope-note">These workflows are editable. Saving changes updates your local copy.</p>
+    <WorkflowList items={builtins} dashboard={false} open={setDialog} />
+  </>;
   return (
     <>
       {navigation}
       <main className="container">
-        <div className="page-title">
-          <h1>{page}</h1>
-          {dashboard
-            ? <span className="date"><Icon name="date" size={16} />{calendar.format(new Date())}</span>
-            : items && create}
-        </div>
-        {items === undefined ? <p role="status">Loading workflows…</p> : items === null ? (
-          <section className="panel empty" role="alert">
-            <h2>Can’t load workflows</h2>
-            <p>Check your local services and try again.</p>
-            <button className="secondary" onClick={() => setAttempt(attempt + 1)}>Retry</button>
-          </section>
-        ) : dashboard ? (
-          <>
-            <section className="hero">
-              <Artwork />
-              <div className="hero-copy">
-                <span className="eyebrow"><Icon name="spark" size={17} />{items.length ? 'Workspace overview' : 'Get started'}</span>
-                <h2>{items.length
-                  ? `${items.length} workflow${items.length === 1 ? '' : 's'}`
-                  : 'Create your first workflow'}</h2>
-                <p>{items.length
-                  ? `${builtins.length} built-in Demo · ${mine.length} in My workflows`
-                  : 'Start with a name and a description of what you want to automate.'}</p>
-                <div className="hero-actions">{create}<a href="#executions">View executions <Icon name="arrow" /></a></div>
-              </div>
-            </section>
-            <Usage compact />
-            <div className="overview">
-              <section className="panel">
-                <div className="panel-title">
-                  <h2>Recent workflows</h2>
-                  <a href="#workflows">View all <Icon name="arrow" size={16} /></a>
-                </div>
-                <WorkflowList items={items} dashboard open={setDialog} />
-              </section>
-              <SystemStatus health={health} />
+        {dashboard ? <>
+          <div className="hero">
+            <Artwork />
+            <div>
+              <h1>Dashboard</h1>
+              {items && <p>{items.length} workflows · {builtins.length} built-in Demo · {mine.length} in My workflows</p>}
             </div>
-          </>
-        ) : <>
-          <h2 className="section-label">My workflows · {mine.length}</h2>
-          {mine.length ? <WorkflowList items={mine} dashboard={false} open={setDialog} />
-            : <p className="scope-note">Create your own workflow or open an editable Demo below.</p>}
-          <h2 className="section-label">Built-in Demo · {builtins.length}</h2>
-          <p className="scope-note">These workflows are editable. Saving changes updates your local copy.</p>
-          <WorkflowList items={builtins} dashboard={false} open={setDialog} />
+            <div className="hero-actions">
+              <a href="#executions">View executions <Icon name="arrow" /></a>{create}
+            </div>
+          </div>
+          <Dashboard workflows={items ?? []} />
+          <div className="overview">{workflows}<SystemStatus health={health} /></div>
+        </> : <>
+          <div className="page-title"><h1>{page}</h1>{items && create}</div>
+          {workflows}
         </>}
       </main>
       {dialog && (

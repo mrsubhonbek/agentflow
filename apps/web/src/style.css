@@ -40,7 +40,7 @@ button, a { transition: color .16s, background-color .16s, border-color .16s, bo
 
 /* Workspace navigation */
 header { border-bottom: 1px solid var(--border); background: #0f1018; }
-.bar, .brand, nav, nav a, .environment, .workspace, .demo, .date, .eyebrow,
+.bar, .brand, nav, nav a, .environment, .workspace, .demo,
 .primary, .secondary, .panel-title a, .system li, .indicator, .dialog-heading, .actions {
   display: flex;
   align-items: center;
@@ -67,7 +67,7 @@ nav [aria-current]::after {
 }
 .environment { margin-left: auto; gap: 18px; font-size: 13px; }
 .workspace { color: #c1c2d0; }
-.workspace svg, .date { color: var(--muted); }
+.workspace svg { color: var(--muted); }
 .demo {
   border: 1px solid #55428a;
   border-radius: 30px;
@@ -93,10 +93,14 @@ nav [aria-current]::after {
 }
 main { padding-block: 42px 64px; }
 .page-title { min-height: 44px; margin-bottom: 26px; }
-.date { font-size: 13px; }
 
 /* Overview */
 .hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 26px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -112,21 +116,12 @@ main { padding-block: 42px 64px; }
   position: absolute;
   z-index: -1;
   top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  width: 57%;
-  mask-image: linear-gradient(90deg, transparent, #000 20%);
+  left: 47%;
+  transform: translate(-50%, -50%);
+  width: 380px;
+  mask-image: linear-gradient(90deg, transparent, #000 40% 60%, transparent);
 }
-.hero-copy { padding: 40px 42px; width: 54%; }
-.eyebrow {
-  text-transform: uppercase;
-  color: #c0afff;
-  font-size: 11px;
-  font-weight: 660;
-  letter-spacing: .14em;
-}
-.hero h2 { margin: 13px 0 8px; font-size: clamp(26px, 2.45vw, 34px); letter-spacing: -.043em; }
-.hero p { color: #c2bfd8; max-width: 380px; font-size: 15px; line-height: 1.6; }
+.hero p { margin-top: 6px; color: #c2bfd8; font-size: 13px; }
 .primary, .secondary {
   justify-content: center;
   padding: 0 18px;
@@ -143,7 +138,7 @@ main { padding-block: 42px 64px; }
   box-shadow: 0 3px 14px #6630ef35, inset 0 1px #ffffff42;
 }
 .hero-actions, .hero-actions a, .scope-bar, .scope-bar a { display: flex; align-items: center; gap: 8px; }
-.hero-actions { margin-top: 22px; gap: 16px; flex-wrap: wrap; }
+.hero-actions { gap: 16px; flex-wrap: wrap; }
 .hero-actions a, .scope-bar a, [role=alert] button { color: var(--accent); font-weight: 570; }
 .scope-bar { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .scope-bar select, .run-list select {
@@ -274,7 +269,7 @@ article p { margin: 12px 0 26px; white-space: pre-wrap; }
 
 @media (max-width: 960px) {
   .workspace { display: none; }
-  .hero-copy { padding: 32px; }
+  .artwork { display: none; }
   .overview { grid-template-columns: 1.5fr 1fr; gap: 16px; }
   .panel-title { padding: 20px 16px; }
   .collection { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -287,14 +282,12 @@ article p { margin: 12px 0 26px; white-space: pre-wrap; }
   nav a { padding-inline: 1px; }
   .overview, .collection { grid-template-columns: minmax(0, 1fr); }
   main { padding-block: 22px 40px; }
-  .date { display: none; }
   .page-title { margin-bottom: 17px; }
   h1 { font-size: 26px; }
   .page-title .primary { padding-inline: 12px; font-size: 13px; gap: 4px; }
-  .hero-copy { padding: 26px; width: 63%; }
-  .hero h2 { font-size: 25px; }
-  .hero p { font-size: 14px; }
-  .hero-actions { margin-top: 18px; font-size: 13px; gap: 12px; }
+  .hero { display: grid; padding: 16px; }
+  .hero p { font-size: 12px; }
+  .hero-actions { font-size: 13px; gap: 12px; }
   .overview { margin-top: 16px; }
   .workflow { padding: 14px 16px; gap: 10px; }
   .recent .workflow { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 3px; }
@@ -306,15 +299,6 @@ article p { margin: 12px 0 26px; white-space: pre-wrap; }
 @media (max-width: 580px) {
   .switcher button { padding: 9px 10px; font-size: 12px; }
   .hero .primary { padding-inline: 10px; }
-  .hero-copy { width: 100%; padding: 24px 22px 160px; }
-  .artwork {
-    top: auto;
-    bottom: -25px;
-    width: 445px;
-    right: 50%;
-    transform: translateX(45%);
-    mask-image: linear-gradient(transparent, #000 30%);
-  }
   .empty { min-height: 195px; }
   .panel-title h2 { font-size: 16px; }
   dialog { padding: 20px; }
