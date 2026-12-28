@@ -1,4 +1,4 @@
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Handle, MarkerType, Position, type NodeProps } from '@xyflow/react';
 import { blocks, type BlockType } from '@agentflow/shared';
 import { Icon } from '../icons.js';
 import type { CanvasNode } from './store.js';
@@ -36,7 +36,7 @@ export function portName(node: CanvasNode, port: string) {
   return port;
 }
 
-function Block({ data, type }: NodeProps<CanvasNode>) {
+function Block({ data, type, vertical, isConnectable }: NodeProps<CanvasNode> & { vertical?: boolean }) {
   const spec = blocks[type];
   return (
     <div className="block" data-block={type}>
@@ -46,9 +46,9 @@ function Block({ data, type }: NodeProps<CanvasNode>) {
         <strong dir="auto">{data.label || 'Untitled'}</strong>
       </div>
       {([spec.inputs, spec.outputs] as const).map((ports, side) => ports.map((port, index) => (
-        <Handle key={port} type={side ? 'source' : 'target'} id={port}
-          position={side ? Position.Right : Position.Left}
-          style={{ top: `${100 * (index + 1) / (ports.length + 1)}%` }}
+        <Handle key={port} type={side ? 'source' : 'target'} id={port} isConnectable={isConnectable}
+          position={vertical ? (side ? Position.Bottom : Position.Top) : (side ? Position.Right : Position.Left)}
+          style={{ [vertical ? 'left' : 'top']: `${100 * (index + 1) / (ports.length + 1)}%` }}
           title={`${side ? 'Output' : 'Input'}: ${port}`}>
           {ports.length > 1 && <span>{port}</span>}
         </Handle>
@@ -58,3 +58,11 @@ function Block({ data, type }: NodeProps<CanvasNode>) {
 }
 
 export const nodeTypes = Object.fromEntries(Object.keys(blocks).map(type => [type, Block]));
+function VerticalBlock(props: NodeProps<CanvasNode>) {
+  return <Block {...props} vertical />;
+}
+export const verticalNodeTypes = Object.fromEntries(Object.keys(blocks).map(type => [type, VerticalBlock]));
+export const edgeOptions = {
+  markerEnd: { type: MarkerType.ArrowClosed, color: '#b6a4ff', width: 18, height: 18 },
+  interactionWidth: 24,
+};

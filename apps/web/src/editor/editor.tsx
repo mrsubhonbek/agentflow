@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  Background, BackgroundVariant, Controls, MarkerType, ReactFlow, type ReactFlowInstance,
+  Background, BackgroundVariant, Controls, ReactFlow, type ReactFlowInstance,
 } from '@xyflow/react';
 import { useStore } from 'zustand';
 import { hasDemoBindings, isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
 import { useCatalog } from '../models.js';
-import { nodeTypes, Palette } from './blocks.js';
+import { edgeOptions, nodeTypes, Palette } from './blocks.js';
 import { Inspector } from './inspector.js';
 import { canConnect, createEditor, graphOf, type EditorState } from './store.js';
 import '@xyflow/react/style.css';
@@ -17,10 +17,6 @@ type WorkflowDocument = Workflow & { graph: WorkflowGraph };
 type Guard = RefObject<boolean>;
 type Flow = ReactFlowInstance<EditorState['nodes'][number], EditorState['edges'][number]>;
 const fit = { padding: 32, maxZoom: 1 };
-const edgeOptions = {
-  markerEnd: { type: MarkerType.ArrowClosed, color: '#b6a4ff', width: 18, height: 18 },
-  interactionWidth: 24,
-};
 
 function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved: Guard }) {
   const [store] = useState(() => createEditor(workflow.graph));

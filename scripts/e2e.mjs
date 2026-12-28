@@ -241,6 +241,69 @@ async function exercise(page, mobile) {
   assert.equal(await page.locator('.metrics strong').first().innerText(), '0');
   assert.deepEqual(errors, []);
   console.log('PASS catalog, example decisions, independent Demo rerun and usage scopes', example, rerun);
+
+  const list = async () => (await fetch(`${origin}/api/workflows`)).json();
+  const template = async () => (await fetch(`${origin}/api/templates/pull-request-summary`)).json();
+  const original = await template();
+  const before = await list();
+  await nav('Templates');
+  await page.getByText('16 templates', { exact: true }).waitFor();
+  const search = page.getByRole('searchbox');
+  await search.fill('no matching template');
+  await button('Clear filters');
+  assert.equal(await search.inputValue(), '');
+  await search.fill('REVIEW');
+  await button('Development');
+  await page.getByText('2 templates', { exact: true }).waitFor();
+  if (!mobile) {
+    const card = page.getByRole('button', { name: 'Preview Code Review' });
+    await card.press('Enter');
+    await page.getByRole('dialog').locator('.block').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.ok(await card.evaluate(element => element === document.activeElement));
+  }
+  await button('Preview Pull Request Summary');
+  const preview = page.getByRole('dialog');
+  await preview.locator('.react-flow__edge').nth(original.graph.edges.length - 1).waitFor({ state: 'attached' });
+  const lengths = await preview.locator('.react-flow__edge-path').evaluateAll(paths => paths.map(path => path.getTotalLength()));
+  assert.equal(lengths.length, original.graph.edges.length);
+  assert.ok(lengths.every(length => length > 0));
+  assert.equal(await preview.locator('.block').count(), original.graph.nodes.length);
+  assert.equal(await preview.locator('.draggable, .connectable, .react-flow__controls').count(), 0);
+  assert.deepEqual(await list(), before);
+  const [copy] = await Promise.all([
+    page.waitForResponse(r => r.url() === `${origin}/api/templates/${original.id}/use`),
+    button('Use template'),
+  ]);
+  assert.equal(copy.request().postData(), '{}');
+  assert.equal(copy.status(), 201);
+  const created = await copy.json();
+  await page.getByRole('heading', { name: original.name, level: 1 }).waitFor();
+  assert.equal(page.url(), `${origin}/#workflows/${created.id}`);
+  assert.equal((await list()).length, before.length + 1);
+  assert.ok(!before.some(item => item.id === created.id));
+  await press(page.locator('.canvas .block[data-block="trigger"]'));
+  if (mobile) await button('Inspector');
+  const input = page.getByLabel('Sample input');
+  const sample = JSON.parse(await input.inputValue());
+  sample.change = name;
+  await input.fill(JSON.stringify(sample));
+  const editorUrl = page.url();
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.evaluate(() => { location.hash = 'templates'; });
+  await page.waitForURL(editorUrl);
+  assert.equal(await input.inputValue(), JSON.stringify(sample));
+  if (mobile) await button('Inspector');
+  await button('Save');
+  await page.getByText('Saved · Ready to run in Demo mode.').waitFor();
+  await page.reload();
+  await button('Run');
+  await status('.console', 'completed');
+  await page.locator('.run-log li[data-status="completed"]').filter({ hasText: 'Reviewer brief' }).filter({ hasText: name }).waitFor();
+  assert.deepEqual(await template(), original);
+  assert.deepEqual(errors, []);
+  console.log('PASS template search, category, preview, independent copy, edit, save, reload, run', created.id);
 }
 
 const browser = await chromium.launch();

@@ -32,16 +32,16 @@
 .mobile-tabs, .mobile-mode { display: none; }
 
 /* Library and block identity */
-.editor [data-block="trigger"] { --tone: #fbbd59; }
-.editor [data-block="agent"] { --tone: #b69aff; }
-.editor [data-block="llm"] { --tone: #80aeff; }
-.editor [data-block="mcp"] { --tone: #4bdbd1; }
-.editor [data-block="condition"] { --tone: #ff8e5e; }
-.editor [data-block="parallel"] { --tone: #5bc4ff; }
-.editor [data-block="merge"] { --tone: #e58bfb; }
-.editor [data-block="context"] { --tone: #96dc83; }
-.editor [data-block="approval"] { --tone: #ff91ac; }
-.editor [data-block="output"] { --tone: #50e8ad; }
+[data-block="trigger"] { --tone: #fbbd59; }
+[data-block="agent"] { --tone: #b69aff; }
+[data-block="llm"] { --tone: #80aeff; }
+[data-block="mcp"] { --tone: #4bdbd1; }
+[data-block="condition"] { --tone: #ff8e5e; }
+[data-block="parallel"] { --tone: #5bc4ff; }
+[data-block="merge"] { --tone: #e58bfb; }
+[data-block="context"] { --tone: #96dc83; }
+[data-block="approval"] { --tone: #ff91ac; }
+[data-block="output"] { --tone: #50e8ad; }
 .editor aside {
   padding: 20px;
   overflow: auto;
