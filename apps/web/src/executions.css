@@ -6,6 +6,8 @@
   color: var(--muted);
 }
 .executions .panel { overflow: hidden; }
+.run-list + .run-list { margin-top: 22px; }
+.run-list .panel-title { flex-wrap: wrap; gap: 8px; }
 .run-meta, .run-meta a { display: flex; align-items: center; gap: 7px; }
 .run-meta { gap: 16px; flex-wrap: wrap; margin-bottom: 26px; }
 .run-meta a, .executions [role="alert"] button { color: var(--accent); }

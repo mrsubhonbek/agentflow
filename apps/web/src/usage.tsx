@@ -1,35 +1,12 @@
-import { useEffect, useState } from 'react';
-import { canResume, providers, summarize, type HistoryRun, type Provider, type UsageStep } from '@agentflow/shared';
+import { useState } from 'react';
+import { providers, summarize, summarizeDemo, summarizeHistory, type HistoryRun, type Provider, type UsageStep } from '@agentflow/shared';
+import { duration, More, shortId, useHistory } from './history.js';
 import { Icon } from './icons.js';
 import { useCatalog } from './models.js';
 import './usage.css';
 
-export function useHistory() {
-  const [items, setItems] = useState<HistoryRun[]>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const request = new AbortController();
-    let timer: number;
-    async function refresh() {
-      try {
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
-        const response = await fetch('/api/executions', { signal });
-        if (!response.ok) throw new Error();
-        const rows: HistoryRun[] = await response.json();
-        if (request.signal.aborted) return;
-        setItems(rows);
-        setError(false);
-        if (rows.some(row => canResume(row.status))) timer = window.setTimeout(refresh, 2000);
-      } catch {
-        if (!request.signal.aborted) setError(true);
-      }
-    }
-    void refresh();
-    return () => { request.abort(); window.clearTimeout(timer); };
-  }, []);
-  return { items, error };
-}
-
+type Scope = 'examples' | 'demo' | 'live';
+const number = (n: number) => n.toLocaleString('en-US');
 type Summary = ReturnType<typeof summarize>;
 function tokens({ value, missing }: Summary['total']) {
   return value === null ? 'Unknown' : `${BigInt(value).toLocaleString('en-US')}${missing ? ' partial' : ''}`;
@@ -41,10 +18,13 @@ function cost(s: Summary) {
   return `$${s.cost} ${s.unpriced ? 'partial · ' : ''}${source}`;
 }
 
-type RunData = Pick<HistoryRun, 'live' | 'usage'>;
+type RunData = Pick<HistoryRun, 'live' | 'usage' | 'example'>;
 export function usageLine({ live, usage }: RunData) {
-  if (!live) return 'Simulation · No charges';
   if (!usage.length) return 'No model steps started';
+  if (!live) {
+    const demo = summarizeDemo(usage);
+    return `${number(demo.total)} tokens · $${demo.cost} simulated`;
+  }
   const s = summarize(usage);
   return `${tokens(s.total)} tokens · ${cost(s)}`;
 }
@@ -60,6 +40,16 @@ function Breakdown({ steps, byNode = false }: { steps: UsageStep[]; byNode?: boo
   return <ul className="meter-list">
     {Array.from(groups, ([key, group]) => {
       const { kind, model, nodeId, provider } = group[0];
+      if (group[0].demo) {
+        const demo = summarizeDemo(group);
+        return <li key={key}>
+          <div><b>{model ?? 'Unbound Demo'}</b>
+            <span>{kind && `${providers[kind]} · `}{byNode ? nodeId : `${demo.steps} model steps`}</span>
+          </div>
+          <div><b>{number(demo.total)} tokens</b><span>Input {number(demo.input)} · Output {number(demo.output)}</span></div>
+          <div><b>${demo.cost} simulated</b><span>{byNode ? duration(group[0].durationMs) : 'No charges'}</span></div>
+        </li>;
+      }
       const s = summarize(group);
       return <li key={key}>
         <div><b>{model ?? 'Unknown model'}</b>
@@ -76,62 +66,87 @@ function Breakdown({ steps, byNode = false }: { steps: UsageStep[]; byNode?: boo
 
 export function RunUsage(run: RunData) {
   return <section className="panel run-usage">
-    <div className="panel-title"><h2>Usage &amp; Costs</h2><a href="#usage">All runs <Icon name="arrow" /></a></div>
-    <p>{usageLine(run)}</p>
-    {run.live && run.usage.length > 0 && <Breakdown steps={run.usage} byNode />}
+    <div className="panel-title"><h2>{run.live ? 'Live usage & costs' : 'Demo · Simulated costs'}</h2>
+      <a href={run.example ? '#usage' : run.live ? '#usage/live' : '#usage/demo'}>All runs <Icon name="arrow" /></a></div>
+    <p>{usageLine(run)}{!run.live && <span className="simulation">Simulation · No charges</span>}</p>
+    {run.usage.length > 0 && <Breakdown steps={run.usage} byNode />}
   </section>;
 }
 
-function Metrics({ items }: { items: HistoryRun[] }) {
-  const live = items.filter(r => r.live);
-  const s = summarize(live.flatMap(r => r.usage));
-  const count = (status: HistoryRun['status']) => items.filter(r => r.status === status).length;
-  const active = count('running') + count('queued');
-  return <section className="metrics" aria-label="All-time usage">
-    <article className="panel"><span>Total runs</span><strong>{items.length}</strong>
-      <small>{live.length} live · {items.length - live.length} Demo</small></article>
-    <article className="panel"><span>Completed</span><strong>{count('completed')}</strong>
-      <small>{count('failed')} failed · {count('waiting')} waiting · {active} active</small></article>
-    <article className="panel"><span>Live tokens</span><strong>{s.steps ? tokens(s.total) : '—'}</strong>
-      {s.steps > 0 && <small>Input {tokens(s.input)} · Output {tokens(s.output)}</small>}
-      <small>{s.steps} model steps · {s.total.missing} missing totals</small></article>
-    <article className="panel"><span>{s.unpriced && s.cost !== null ? 'Partial cost' : 'Model cost'} · USD</span>
-      <strong>{s.cost !== null ? `$${s.cost}` : s.steps ? 'Unknown' : '—'}</strong>
-      <small>
-        {s.actual !== null && `Reported $${s.actual} · `}{s.estimate !== null && `Estimated $${s.estimate} · `}
-        {s.steps ? `${s.unpriced} unpriced` : 'No live model steps'}</small>
-    </article>
+function Metrics({ items, scope }: { items: HistoryRun[]; scope: Scope }) {
+  const { runs, statuses, activity, live: s, demo, activeMs } = summarizeHistory(items, scope);
+  const days = activity.slice(-30);
+  const peak = Math.max(...days.map(d => d.runs));
+  return <section className="metrics" aria-label={scope === 'live' ? 'Live usage' : 'Demo · Simulated costs'}>
+    <article className="panel"><span>{scope === 'examples' ? 'Example runs' : 'My runs'}</span><strong>{runs}</strong>
+      <small>{activity.length} active days · {duration(activeMs)} active</small>
+      {days.length > 0 && <div className="activity" aria-label="Runs per active day, last 30 active days">
+        {days.map(day => <i key={day.date} title={`${day.date} · ${day.runs} runs`} style={{ height: `${day.runs / peak * 100}%` }} />)}
+      </div>}</article>
+    <article className="panel"><span>Completed</span><strong>{statuses.completed}</strong>
+      <small>{statuses.failed} failed · {statuses.waiting} waiting · {statuses.running + statuses.queued} active</small></article>
+    {demo && <>
+      <article className="panel"><span>Demo tokens</span><strong>{number(demo.total)}</strong>
+        <small>Input {number(demo.input)} · Output {number(demo.output)}</small></article>
+      <article className="panel"><span>Demo · Simulated costs</span><strong>${demo.cost}</strong>
+        <small>{demo.steps} model steps · No charges</small></article>
+    </>}
+    {s && <>
+      <article className="panel"><span>Live tokens</span><strong>{s.steps ? tokens(s.total) : '—'}</strong>
+        {s.steps > 0 && <small>Input {tokens(s.input)} · Output {tokens(s.output)}</small>}
+        <small>{s.steps} model steps · {s.total.missing} missing totals</small></article>
+      <article className="panel"><span>{s.unpriced && s.cost !== null ? 'Partial cost' : 'Model cost'} · USD</span>
+        <strong>{s.cost !== null ? `$${s.cost}` : s.steps ? 'Unknown' : '—'}</strong>
+        <small>
+          {s.actual !== null && `Reported $${s.actual} · `}{s.estimate !== null && `Estimated $${s.estimate} · `}
+          {s.steps ? `${s.unpriced} unpriced` : 'No live model steps'}</small>
+      </article>
+    </>}
   </section>;
 }
 
-export function Usage({ compact = false }: { compact?: boolean }) {
-  const { items, error } = useHistory();
-  const steps = items?.filter(r => r.live).flatMap(r => r.usage);
-  const overview = error ? <p role="alert">Usage unavailable. <button onClick={() => location.reload()}>Retry</button></p>
-    : items ? <Metrics items={items} /> : <p role="status">Loading usage…</p>;
-  if (compact) return <section className="usage-link">
-    <a href="#usage">Usage &amp; Costs <Icon name="arrow" /></a>{overview}
-  </section>;
+export function Usage({ compact = false, initial = 'examples' }: { compact?: boolean; initial?: Scope }) {
+  const { examples, user } = useHistory();
+  const [scope, setScope] = useState<Scope>(initial);
+  const [limit, setLimit] = useState(15);
+  const source = scope === 'examples' ? examples : user;
+  const items = source.items?.filter(r => scope === 'examples' || Boolean(r.live) === (scope === 'live'));
+  const steps = items?.flatMap(r => r.usage);
+  const overview = <>
+    <div className="scope-bar">
+      <div className="switcher">
+        {(['examples','demo','live'] as const).map(key =>
+          <button key={key} aria-pressed={scope === key} onClick={() => { setScope(key); setLimit(15); }}>
+            {key === 'examples' ? 'Demo examples' : key === 'demo' ? 'My Demo' : 'Live'}
+          </button>)}
+      </div>
+      {compact && <a href={scope === 'examples' ? '#usage' : `#usage/${scope}`}>Usage &amp; Costs <Icon name="arrow" /></a>}
+    </div>
+    {source.error ? <p role="alert">Usage unavailable. <button onClick={source.refresh}>Retry</button></p>
+      : items ? <Metrics items={items} scope={scope} /> : <p role="status">Loading usage…</p>}
+  </>;
+  if (compact) return <section className="usage-link">{overview}</section>;
   return <main className="container usage">
     <div className="page-title"><h1>Usage &amp; Costs</h1>
-      <a className="secondary" href="#settings"><Icon name="settings" />Set rates</a></div>
-    <p>All saved runs to date · Tokens come from providers. Costs are reported in USD or estimated from saved rates.
-      Demo runs are simulated and excluded from live usage.</p>
+      {scope === 'live' && <a className="secondary" href="#settings"><Icon name="settings" />Set rates</a>}</div>
+    <p>{scope === 'live' ? 'Tokens come from providers. Costs are reported in USD or estimated from saved rates.'
+      : 'Demo tokens and costs are simulated. No charges or provider rates apply. These figures are excluded from Live usage.'}</p>
     {overview}
-    {!error && steps && items && <>
+    {!source.error && steps && items && <>
       <section className="panel">
-        <div className="panel-title"><h2>Live model usage</h2><span>By provider and model</span></div>
-        {steps.length ? <Breakdown steps={steps} /> : <p>No live model steps yet.</p>}
+        <div className="panel-title"><h2>{scope === 'live' ? 'Live model usage' : 'Demo · Simulated costs'}</h2><span>By provider and model</span></div>
+        {steps.length ? <Breakdown steps={steps} /> : <p>No model steps yet.</p>}
       </section>
-      <p>Steps include failed and interrupted attempts. Partial figures include known values only.
-        Missing data is not counted as zero.</p>
+      {scope === 'live' && <p>Steps include failed and interrupted attempts. Partial figures include known values only.
+        Missing data is not counted as zero.</p>}
       <section className="panel">
         <div className="panel-title"><h2>Usage by run</h2><a href="#executions">Executions <Icon name="arrow" /></a></div>
-        {items.length ? <ul>{items.map(run => <li key={run.id}>
+        {items.length ? <ul>{items.slice(0, limit).map(run => <li key={run.id}>
           <a className="usage-run" href={`#executions/${run.id}`}>
-            <div><b>{run.name}</b><span>{run.live ? 'Live' : 'Demo'} · {run.id.slice(0, 8)} · {run.status}</span></div>
+            <div><b>{run.name}</b><span>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {shortId(run.id)} · {run.status}</span></div>
             <span>{usageLine(run)}</span><Icon name="next" /></a>
         </li>)}</ul> : <p>No runs yet.</p>}
+        <More total={items.length} shown={limit} next={() => setLimit(limit + 20)} />
       </section>
     </>}
   </main>;

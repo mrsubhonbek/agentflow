@@ -29,7 +29,7 @@
 .editor-bar .secondary:disabled { cursor: default; }
 .editor-bar .primary:disabled { cursor: default; opacity: .76; box-shadow: none; }
 .editor-bar .demo, .save-state { white-space: nowrap; }
-.mobile-tabs { display: none; }
+.mobile-tabs, .mobile-mode { display: none; }
 
 /* Library and block identity */
 .editor [data-block="trigger"] { --tone: #fbbd59; }
@@ -281,6 +281,8 @@
   .editor-bar .brand, .back span, .save-state { display: none; }
   .back { height: 40px; }
   .editor-bar .demo { display: none; }
+  .console .mobile-mode { display: inline; color: var(--accent); }
+  .console .mobile-mode[data-live=true] { color: #ffcb78; }
   .editor-bar :is(.primary, .secondary) { padding-inline: 9px; font-size: 13px; gap: 5px; }
   .run-log li { grid-template-columns: 61px 70px minmax(0, 1fr); font-size: 11px; }
 }

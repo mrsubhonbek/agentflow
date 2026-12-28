@@ -11,10 +11,11 @@ import { Executions } from './executions.js';
 import { Approvals } from './approvals.js';
 import { Settings, Tools } from './models.js';
 import { CostSettings, Usage } from './usage.js';
+import { demoWorkflowIds } from './demo.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' :
-    location.hash === '#usage' ? 'Usage & Costs' : location.hash === '#settings' ? 'Settings' :
+    /^#usage(\/(live|demo))?$/.test(location.hash) ? location.hash : location.hash === '#settings' ? 'Settings' :
     location.hash === '#tools' ? 'MCP Tools' :
     location.hash === '#agents' ? 'Agents' : location.hash === '#providers' ? 'AI Providers' :
     /^#(executions|approvals)(\/[\w-]+)?$/.test(location.hash) ? location.hash : 'Dashboard');
@@ -48,7 +49,7 @@ function Navigation({ page }: { page: string }) {
           <a href="#approvals" aria-current={page.startsWith('#approvals') ? 'page' : undefined}>
             <Icon name="approval" />Approvals
           </a>
-          <a href="#usage" aria-current={page === 'Usage & Costs' ? 'page' : undefined}>Usage &amp; Costs</a>
+          <a href="#usage" aria-current={page.startsWith('#usage') ? 'page' : undefined}>Usage &amp; Costs</a>
           <a href="#settings" aria-current={page === 'Settings' ? 'page' : undefined}>Settings</a>
         </nav>
         <div className="environment">
@@ -135,7 +136,8 @@ function App() {
   const dashboard = page === 'Dashboard';
   const executions = page.startsWith('#executions');
   const approvals = page.startsWith('#approvals');
-  const settings = ['Agents', 'AI Providers', 'MCP Tools', 'Usage & Costs', 'Settings'].includes(page);
+  const usage = page.startsWith('#usage');
+  const settings = usage || ['Agents', 'AI Providers', 'MCP Tools', 'Settings'].includes(page);
   const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows';
   const unsaved = useRef(false);
 
@@ -156,7 +158,7 @@ function App() {
 
   useEffect(() => {
     if (editor) return;
-    document.title = `${executions ? 'Executions' : approvals ? 'Approvals' : page} · AgentFlow`;
+    document.title = `${executions ? 'Executions' : approvals ? 'Approvals' : usage ? 'Usage & Costs' : page} · AgentFlow`;
     if (executions || approvals || settings) return;
     const request = new AbortController();
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
@@ -178,11 +180,11 @@ function App() {
         .catch(() => { if (!request.signal.aborted) setHealth(null); });
     }
     return () => request.abort();
-  }, [page, dashboard, editor, executions, approvals, settings, attempt]);
+  }, [page, dashboard, editor, executions, approvals, settings, usage, attempt]);
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
   const navigation = <Navigation page={page} />;
-  if (page === 'Usage & Costs') return <>{navigation}<Usage /></>;
+  if (usage) return <>{navigation}<Usage key={page} initial={page === '#usage/live' ? 'live' : page === '#usage/demo' ? 'demo' : 'examples'} /></>;
   if (page === 'Settings') return <>{navigation}<CostSettings /></>;
   if (page === 'MCP Tools') return <>{navigation}<Tools /></>;
   if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
@@ -194,7 +196,8 @@ function App() {
       <Icon name="plus" size={19} />New workflow
     </button>
   );
-  const list = items && <WorkflowList items={items} dashboard={dashboard} open={setDialog} />;
+  const builtins = items?.filter(item => demoWorkflowIds.has(item.id)) ?? [];
+  const mine = items?.filter(item => !demoWorkflowIds.has(item.id)) ?? [];
   return (
     <>
       {navigation}
@@ -221,9 +224,9 @@ function App() {
                   ? `${items.length} workflow${items.length === 1 ? '' : 's'}`
                   : 'Create your first workflow'}</h2>
                 <p>{items.length
-                  ? 'Your workflows are saved in this local workspace.'
+                  ? `${builtins.length} built-in Demo · ${mine.length} in My workflows`
                   : 'Start with a name and a description of what you want to automate.'}</p>
-                {create}
+                <div className="hero-actions">{create}<a href="#executions">View executions <Icon name="arrow" /></a></div>
               </div>
             </section>
             <Usage compact />
@@ -233,12 +236,19 @@ function App() {
                   <h2>Recent workflows</h2>
                   <a href="#workflows">View all <Icon name="arrow" size={16} /></a>
                 </div>
-                {list}
+                <WorkflowList items={items} dashboard open={setDialog} />
               </section>
               <SystemStatus health={health} />
             </div>
           </>
-        ) : items.length ? list : <section className="panel blank">{list}</section>}
+        ) : <>
+          <h2 className="section-label">My workflows · {mine.length}</h2>
+          {mine.length ? <WorkflowList items={mine} dashboard={false} open={setDialog} />
+            : <p className="scope-note">Create your own workflow or open an editable Demo below.</p>}
+          <h2 className="section-label">Built-in Demo · {builtins.length}</h2>
+          <p className="scope-note">These workflows are editable. Saving changes updates your local copy.</p>
+          <WorkflowList items={builtins} dashboard={false} open={setDialog} />
+        </>}
       </main>
       {dialog && (
         <WorkflowDialog

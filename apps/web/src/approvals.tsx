@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { blocks, type ApprovalEntry, type Decision } from '@agentflow/shared';
+import { More, shortId, useCollection } from './history.js';
 import { Icon } from './icons.js';
 import './approvals.css';
 
@@ -17,7 +18,7 @@ function Request({ item }: { item: ApprovalEntry }) {
       <div className="request-heading">
         <span className="tile"><Icon name="approval" size={22} /></span>
         <div><h3>{item.label}</h3>
-          <a href={`#executions/${item.executionId}`}>{item.workflow} · Run {item.executionId.slice(0, 8)} · Node {item.nodeId} ↗</a>
+          <a href={`#executions/${item.executionId}`}>{item.workflow} · Run {shortId(item.executionId)} · Node {item.nodeId} ↗</a>
         </div>
         <time dateTime={item.requestedAt}>{date.format(new Date(item.requestedAt))}</time>
       </div>
@@ -54,31 +55,20 @@ function Request({ item }: { item: ApprovalEntry }) {
 }
 
 export function Approvals({ id }: { id?: string }) {
-  const [entries, setEntries] = useState<ApprovalEntry[]>();
+  const examples = useCollection<ApprovalEntry>('/api/approvals?examples=true');
+  const user = useCollection<ApprovalEntry>('/api/approvals');
+  const [mine, setMine] = useState(false);
   const [sending, setSending] = useState('');
-  const [error, setError] = useState(false);
   const [notice, setNotice] = useState('');
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    const request = new AbortController();
-    let timer: number;
-    async function load() {
-      try {
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
-        const response = await fetch('/api/approvals', { signal });
-        if (!response.ok) throw new Error();
-        const items: ApprovalEntry[] = await response.json();
-        if (request.signal.aborted) return;
-        setEntries(items.filter(item => !id || item.executionId === id));
-        setError(false);
-        timer = window.setTimeout(load, 3000);
-      } catch {
-        if (!request.signal.aborted) setError(true);
-      }
-    }
-    void load();
-    return () => { request.abort(); window.clearTimeout(timer); };
-  }, [id, refresh]);
+  const [limit, setLimit] = useState(12);
+  const source = id ? [user, examples].find(s => s.items?.some(row => row.executionId === id)) : mine ? user : examples;
+  const entries = source ? source.items?.filter(row => !id || row.executionId === id)
+    : user.items && examples.items ? [] : undefined;
+  const error = source ? source.error : user.error || examples.error;
+  function refresh() {
+    examples.refresh();
+    user.refresh();
+  }
 
   async function decide(item: ApprovalEntry, decision: Decision) {
     setSending(item.key);
@@ -94,8 +84,8 @@ export function Approvals({ id }: { id?: string }) {
     } catch {
       setNotice('Could not confirm the decision. Check history before trying again.');
     } finally {
-      setEntries(items => items?.filter(row => row.key !== item.key));
-      setRefresh(value => value + 1);
+      // Do not re-enable a stale decision while the authoritative list reloads.
+      (item.example ? examples : user).invalidate();
       setSending('');
     }
   }
@@ -105,23 +95,33 @@ export function Approvals({ id }: { id?: string }) {
     <main className="container approvals">
       <div className="page-title">
         <h1>Approvals</h1>
-        {id && <a className="secondary" href={`#executions/${id}`}>Run {id.slice(0, 8)} <Icon name="arrow" /></a>}
+        {id ? <a className="secondary" href={`#executions/${id}`}>Run {shortId(id)} <Icon name="arrow" /></a>
+          : <button className="secondary" onClick={refresh}><Icon name="history" />Refresh</button>}
       </div>
-      {id && <a className="all-requests" href="#approvals">All approvals</a>}
+      {id ? <a className="all-requests" href="#approvals">All approvals {source && `· ${source === examples ? 'Demo example' : 'My run'}`}</a>
+        : <div className="switcher">
+          {[examples, user].map(s => <button key={s === user ? 'mine' : 'examples'} aria-pressed={s === source}
+            disabled={!!sending} onClick={() => { setMine(s === user); setNotice(''); setLimit(12); }}>
+            {s === user ? 'My runs' : 'Demo examples'} · {s.error ? '—' : s.items?.filter(a => !a.decision).length ?? '…'}
+          </button>)}
+        </div>}
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">Could not refresh approvals. <button onClick={() => setRefresh(refresh + 1)}>Retry</button></p>}
+      {error && <p role="alert">Could not refresh approvals. <button onClick={refresh}>Retry</button></p>}
       {!entries && !error && <p role="status">Loading approvals…</p>}
       {pending && <>
         <h2>Pending review <span>{pending.length}</span></h2>
         {!pending.length && <section className="panel empty"><Icon name="approval" size={28} /><p>No pending requests.</p></section>}
         {pending.map(item => (
           <article className="panel" key={item.key}>
-            <Request item={item} />
-            <footer>
-              <span><Mode live={item.live} />One decision for this run and these parameters only.</span>
-              <button className="secondary" disabled={!!sending || error} onClick={() => decide(item, 'rejected')}>Reject</button>
-              <button className="primary" disabled={!!sending || error} onClick={() => decide(item, 'approved')}>Approve</button>
-            </footer>
+            <details open={!!id || item === pending[0]} className="pending">
+              <summary>{item.workflow} · {shortId(item.executionId)} <Mode live={item.live} /></summary>
+              <Request item={item} />
+              <footer>
+                <span><Mode live={item.live} />One decision for this run and these parameters only.</span>
+                <button className="secondary" disabled={!!sending || error} onClick={() => decide(item, 'rejected')}>Reject</button>
+                <button className="primary" disabled={!!sending || error} onClick={() => decide(item, 'approved')}>Approve</button>
+              </footer>
+            </details>
           </article>
         ))}
       </>}
@@ -129,18 +129,19 @@ export function Approvals({ id }: { id?: string }) {
         <h2>Decision history <span>{history.length}</span></h2>
         <section className="panel">
           {!history.length && <p className="no-decisions">No decisions yet.</p>}
-          {history.map(item => (
+          {history.slice(0, limit).map(item => (
             <details key={item.key} className="decision">
               <summary>
                 <span className="run-status" data-status={item.decision}>{item.decision}</span>
                 <div><Mode live={item.live} /><strong>{item.label}</strong></div>
-                <span>{item.workflow} · {item.executionId.slice(0, 8)}</span>
+                <span>{item.workflow} · {shortId(item.executionId)}</span>
                 <time dateTime={item.decidedAt!}>{date.format(new Date(item.decidedAt!))}</time>
                 <Icon name="next" size={16} />
               </summary>
               <Request item={item} />
             </details>
           ))}
+          <More shown={limit} total={history.length} next={() => setLimit(limit + 20)} />
         </section>
       </>}
     </main>

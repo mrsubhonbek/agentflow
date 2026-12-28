@@ -6,7 +6,10 @@
 .usage .panel-title span { font-size: 12px; }
 .usage .panel > p, .run-usage > p { padding: 18px 24px; }
 .usage-link { display: block; margin-top: 24px; }
-.usage-link > a { display: flex; width: fit-content; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); }
+.simulation { display: inline-block; color: var(--accent); margin-left: 12px; }
+.activity { display: flex; align-items: end; gap: 2px; height: 20px; }
+.activity i { background: #a58dff; border-radius: 2px; flex: 1; max-width: 9px; }
+.usage > .panel + .panel { margin-top: 22px; }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 14px 0 24px; }
 .metrics article { display: flex; flex-direction: column; padding: 19px; gap: 9px; overflow-wrap: anywhere; }
 .metrics strong { font-size: 24px; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -33,8 +36,14 @@
 @media (max-width: 960px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 710px) {
+@media (max-width: 880px) {
   .bar nav { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0; font-size: clamp(11px,3.3vw,13px); }
+  .bar nav a { justify-content: center; height: 40px; padding: 0; }
+  .bar nav [aria-current] { background: #211b36; border-radius: 8px; }
+  .bar nav [aria-current]::after { display: none; }
+}
+@media (max-width: 710px) {
+  .simulation { display: block; margin: 6px 0 0; }
   .metrics { gap: 9px; }
   .metrics article { padding: 13px; font-size: 13px; }
   .metrics strong { font-size: 18px; }

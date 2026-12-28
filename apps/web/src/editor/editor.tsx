@@ -3,7 +3,7 @@ import {
   Background, BackgroundVariant, Controls, MarkerType, ReactFlow, type ReactFlowInstance,
 } from '@xyflow/react';
 import { useStore } from 'zustand';
-import { isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
+import { hasDemoBindings, isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
 import { useCatalog } from '../models.js';
@@ -36,6 +36,8 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   const [drawer, setDrawer] = useState<'blocks' | 'inspector' | null>(null);
   const flow = useRef<Flow | null>(null);
   const graph = graphOf(state);
+  const canRunLive = catalog?.live && !hasDemoBindings(graph) &&
+    graph.nodes.some(n => n.type === 'agent' || n.type === 'llm' || n.type === 'mcp');
   const snapshot = JSON.stringify(graph);
   const error = failure?.snapshot === snapshot ? failure.message : '';
   const dirty = saved !== snapshot;
@@ -83,6 +85,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
   }, [dirty, saving, unsaved]);
 
   async function start(live = false) {
+    if (live && !canRunLive) return;
     if (live && !window.confirm('Send data to live providers and tools? This may incur charges.')) return;
     setStarting(true);
     setFailure(undefined);
@@ -148,11 +151,11 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
         <button className="secondary" disabled={saving || !dirty} onClick={save}>
           <Icon name="save" />{saving ? 'Saving…' : 'Save'}
         </button>
-        {catalog?.live && nodes.some(n => n.type === 'agent' || n.type === 'llm' || n.type === 'mcp') &&
+        {canRunLive &&
           <button className="secondary live-button" disabled={saving || dirty || active} onClick={() => start(true)}>Run live</button>}
         <button className="primary" disabled={saving || dirty || active} onClick={() => start()}
           title={dirty ? 'Save changes before running' : 'Run saved workflow in Demo mode'}>
-          <Icon name="play" />{starting ? 'Starting…' : active ? 'Running' : catalog?.live ? 'Demo' : 'Run'}
+          <Icon name="play" />{starting ? 'Starting…' : active ? 'Running' : canRunLive ? 'Demo' : 'Run'}
         </button>
       </header>
       <div className="mobile-tabs">
@@ -192,7 +195,9 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
       </aside>
       <section className="console" aria-label="Editor console">
         <div>
-          <h2><Icon name="terminal" size={16} />Console</h2>
+          <h2><Icon name="terminal" size={16} />Console
+            <span className="mobile-mode" data-live={!!run?.live}>{run?.live ? 'Live' : 'Demo'}</span>
+          </h2>
           {run ? <>
             <span className="run-status" data-status={run.status}>{run.status}</span>
             {run.status === 'waiting' && <a className="review-link" href={`#approvals/${run.id}`}>Review</a>}

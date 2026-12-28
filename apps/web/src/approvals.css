@@ -80,6 +80,9 @@
 .decision summary strong { color: var(--text); font-size: 14px; }
 .decision[open] summary > svg { transform: rotate(90deg); }
 .no-decisions { padding: 22px 24px; }
+.pending summary { cursor: pointer; padding: 16px 24px; }
+.pending[open] summary { border-bottom: 1px solid var(--border); }
+.pending summary .approval-mode { display: inline-block; margin: 0 0 0 12px; }
 @media (max-width: 1080px) {
   .bar .workspace { display: none; }
   .bar nav { gap: 14px; }
@@ -98,5 +101,7 @@
   .approvals footer { padding: 16px; }
   .approvals footer span { width: 100%; }
   .approvals footer button { flex: 1; }
+  .pending summary { padding: 14px 16px; }
+  .pending summary .approval-mode { display: block; margin: 4px 0 0 16px; }
   .bar nav { justify-content: space-between; gap: 0; font-size: clamp(11px, 3.3vw, 14px); }
 }

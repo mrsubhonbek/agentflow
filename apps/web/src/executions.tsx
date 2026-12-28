@@ -1,44 +1,68 @@
 import { useState } from 'react';
-import { blocks, detailUsage, isActive } from '@agentflow/shared';
-import { RunUsage, usageLine, useHistory } from './usage.js';
+import { blocks, detailHistory, isActive, type HistoryRun } from '@agentflow/shared';
+import { RunUsage, usageLine } from './usage.js';
+import { duration, More, shortId, useHistory } from './history.js';
 import { eventText, launch, stepEvents, useExecution } from './execution.js';
 import { Icon } from './icons.js';
 import './executions.css';
 
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 
-function History() {
-  const { items, error } = useHistory();
-
+function RunList({ items, examples }: { items: HistoryRun[]; examples: boolean }) {
+  const [limit, setLimit] = useState(examples ? 15 : 5);
+  const [status, setStatus] = useState('');
+  const rows = items.filter(r => !status || r.status === status);
   return (
-    <>
-      <div className="page-title"><h1>Executions</h1><a href="#workflows" className="secondary">Workflows <Icon name="arrow" /></a></div>
-      {error && <p role="alert">Could not refresh history. <button onClick={() => location.reload()}>Retry</button></p>}
-      {!items && !error && <p role="status">Loading executions…</p>}
-      {items && (items.length ? (
-        <section className="panel">
-          <div className="panel-title"><h2>Run history</h2><span>Newest first</span></div>
-          <ul>{items.map(run => (
-            <li key={run.id}>
-              <a className="run-row" href={`#executions/${run.id}`}>
-                <span className="tile"><Icon name={run.rerunOf ? 'history' : 'play'} /></span>
-                <div><strong>{run.name}</strong><small>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {run.id.slice(0, 8)}</small>
-                  <small className="usage-line">{usageLine(run)}</small></div>
-                <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
-                <span className="run-status" data-status={run.status}>{run.status}</span>
-                <Icon name="next" size={16} />
-              </a>
-            </li>
-          ))}</ul>
-        </section>
-      ) : (
-        <section className="panel empty">
-          <div className="empty-art"><Icon name="history" size={26} /></div>
-          <h2>No executions yet</h2><p>Run a saved workflow to see its results here.</p>
-        </section>
-      ))}
-    </>
+    <section className="panel run-list">
+      <div className="panel-title">
+        <h2>{examples ? 'Demo examples' : 'My runs'} <span>· {items.length}</span></h2>
+        <select aria-label={examples ? 'Example status' : 'My run status'} value={status}
+          onChange={event => setStatus(event.target.value)}>
+          <option value="">All statuses</option>
+          {['waiting', 'completed', 'failed', 'running', 'queued'].map(value =>
+            <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)} · {items.filter(r => r.status === value).length}</option>)}
+        </select>
+      </div>
+      {!rows.length && <p className="no-decisions">{status ? 'No matching runs.' : 'Run a saved workflow to see its results here.'}</p>}
+      <ul>{rows.slice(0, limit).map(run => (
+        <li key={run.id}>
+          <a className="run-row" href={`#executions/${run.id}`}>
+            <span className="tile"><Icon name={run.rerunOf ? 'history' : 'play'} /></span>
+            <div><strong>{run.name}</strong>
+              <small>{run.rerunOf && 'Rerun · '}{run.live ? 'Live' : 'Demo'} · {shortId(run.id)} · {duration(run.durationMs)}</small>
+              <small className="usage-line">{usageLine(run)}</small>
+            </div>
+            <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
+            <span className="run-status" data-status={run.status}>{run.status}</span>
+            <Icon name="next" size={16} />
+          </a>
+        </li>
+      ))}</ul>
+      <More shown={limit} total={rows.length} next={() => setLimit(limit + 20)} />
+    </section>
   );
+}
+
+function History() {
+  const { examples, user } = useHistory();
+  const [view, setView] = useState('All');
+  return <>
+    <div className="page-title"><h1>Executions</h1><a href="#workflows" className="secondary">Workflows <Icon name="arrow" /></a></div>
+    <div className="switcher">
+      {['All', 'Demo examples', 'My runs'].map(label =>
+        <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{label}</button>)}
+    </div>
+    <p className="scope-note">Examples are saved simulations. Running a workflow or rerunning a snapshot adds it to My runs.</p>
+    {[examples, user].map(source => {
+      const demo = source === examples;
+      const label = demo ? 'Demo examples' : 'My runs';
+      if (view !== 'All' && view !== label) return null;
+      if (source.error) return <p key={label} role="alert">{label} unavailable. <button onClick={source.refresh}>Retry</button></p>;
+      if (!source.items) return <p key={label} role="status">Loading {label}…</p>;
+      if (!demo && !source.items.length && view === 'All') return null;
+      return <RunList key={label} items={source.items} examples={demo} />;
+    })}
+  </>;
 }
 
 function Detail({ id }: { id: string }) {
@@ -57,6 +81,7 @@ function Detail({ id }: { id: string }) {
   }
   const connection = <p role="status">{notice || 'Loading execution…'} {reconnect && <button onClick={reconnect}>Retry</button>}</p>;
   if (!run) return connection;
+  const history = detailHistory(run);
   const steps = stepEvents(run);
   const streams = new Map<string, string>();
   for (const e of run.events) {
@@ -76,19 +101,20 @@ function Detail({ id }: { id: string }) {
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="run-meta">
-        <span>{run.live ? 'Live run' : 'Demo'}</span>
+        <span>{run.live ? 'Live run' : run.example ? 'Demo example' : 'My run · Demo'}</span>
         <span className="run-status" data-status={run.status}>{run.status}</span>
         <time dateTime={run.createdAt}>{date.format(new Date(run.createdAt))}</time>
-        <code>{run.id.slice(0, 8)}</code>
-        {run.rerunOf && <a href={`#executions/${run.rerunOf}`}>Rerun of {run.rerunOf.slice(0, 8)}</a>}
+        <code>{shortId(run.id)}</code>
+        <span>{duration(history.durationMs)} elapsed · {duration(history.activeMs)} active</span>
+        {run.rerunOf && <a href={`#executions/${run.rerunOf}`}>Rerun of {shortId(run.rerunOf)}</a>}
         <a href={`#workflows/${run.workflowId}`}>Open workflow <Icon name="external" size={14} /></a>
       </div>
       {notice && connection}
-      <RunUsage live={!!run.live} usage={detailUsage(run)} />
       {[...streams].map(([id, text]) => ['running','calling'].includes(steps.get(id)?.status ?? '') &&
         <section className="panel output-stream" key={id}><h3>{byId.get(id)?.data.label} · Streaming</h3>{text}</section>)}
       {run.status === 'waiting' && <p className="waiting-note">Waiting for human approval.
         {' '}<a href={`#approvals/${id}`}>Review requests →</a></p>}
+      <RunUsage {...history} />
       {run.events.filter(event => event.status === 'approved' || event.status === 'rejected').map(event => (
         <p className="decision-note" key={event.seq}>
           <span className="run-status" data-status={event.status}>{event.status}</span>
@@ -119,6 +145,8 @@ function Detail({ id }: { id: string }) {
                   <pre>{JSON.stringify(run.models.bindings[nodeId], null, 2)}</pre>}
                 {run.models?.tools && Object.hasOwn(run.models.tools, nodeId) &&
                   <pre>{JSON.stringify(run.models.tools[nodeId], null, 2)}</pre>}
+                {run.models?.demoTools && Object.hasOwn(run.models.demoTools, nodeId) &&
+                  <pre>{JSON.stringify(run.models.demoTools[nodeId], null, 2)}</pre>}
                 {result && <><h3>Result</h3><pre>{JSON.stringify(result, null, 2)}</pre></>}
               </section>
             </details>

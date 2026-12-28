@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { providers, type Agent, type Catalog, type Provider, type ProviderKind } from '@agentflow/shared';
+import { providers, summarizeHistory, type Agent, type Catalog, type Provider, type ProviderKind } from '@agentflow/shared';
+import { duration, useHistory } from './history.js';
 import { Icon } from './icons.js';
 import './models.css';
 
@@ -19,8 +20,69 @@ export function useCatalog() {
   return { catalog, refresh: () => setVersion(n => n + 1) };
 }
 
+function CatalogSwitch({ mine, change, count }: { mine: boolean; change: (mine: boolean) => void; count: number }) {
+  return <div className="switcher">
+    <button aria-pressed={!mine} onClick={() => change(false)}>Built-in Demo · {count}</button>
+    <button aria-pressed={mine} onClick={() => change(true)}>My workspace</button>
+  </div>;
+}
+
+function DemoAgents({ demo }: { demo: Catalog['demo'] }) {
+  const [mine, setMine] = useState(false);
+  const history = useHistory();
+  const source = mine ? history.user : history.examples;
+  const stats = source.items && !source.error ? summarizeHistory(source.items, mine ? 'demo' : 'examples').agents : undefined;
+  return <>
+    <div className="scope-bar">
+      <p className="mode-note"><Icon name="spark" />Read-only profiles · Select an agent in the workflow editor to run it offline.</p>
+      <select aria-label="Agent statistics" value={mine ? 'demo' : 'examples'} onChange={e => setMine(e.target.value === 'demo')}>
+        <option value="examples">Stats: Demo examples</option><option value="demo">Stats: My Demo</option>
+      </select>
+    </div>
+    {source.error && <p role="alert">Statistics unavailable. <button onClick={source.refresh}>Retry</button></p>}
+    {!source.error && !stats && <p role="status">Loading statistics…</p>}
+    <section className="model-grid builtins">
+      {demo.agents.map(agent => {
+        const row = stats?.find(a => a.agentId === agent.id);
+        const provider = demo.providers.find(p => p.id === agent.providerId);
+        return <article className="panel" key={agent.id}>
+          <div>
+            <span className="tile" style={{ color: agent.color, background: `${agent.color}18`, borderColor: `${agent.color}44` }}>
+              <Icon name={agent.icon} size={22} />
+            </span>
+            <div><h2>{agent.name}</h2><small>{agent.description}</small></div>
+          </div>
+          <p>{provider?.name} · {agent.model}</p>
+          {stats && <div className="agent-stats">
+            <span><b>{row?.runs ?? 0}</b>Runs</span>
+            <span><b>{(row?.demo?.total ?? 0).toLocaleString('en-US')}</b>Tokens</span>
+            <span><b>{duration(row?.durationMs ?? 0)}</b>Model time</span>
+          </div>}
+          <details><summary>System instructions</summary><p>{agent.system}</p></details>
+        </article>;
+      })}
+    </section>
+  </>;
+}
+
+function DemoProviders({ demo }: { demo: Catalog['demo'] }) {
+  return <>
+    <p className="mode-note"><Icon name="spark" />Read-only simulations · Choose a model in an LLM block. No network calls or charges.</p>
+    <section className="model-grid builtins">
+      {demo.providers.map(p => <article key={p.id} className="panel">
+        <div><span className="tile"><Icon name="llm" /></span><h2>{p.name}</h2></div>
+        <p>{p.model}</p><small>Demo · Offline</small>
+        <details><summary>Built-in agents</summary>
+          <p>{demo.agents.filter(a => a.providerId === p.id).map(a => a.name).join(' · ')}</p>
+        </details>
+      </article>)}
+    </section>
+  </>;
+}
+
 export function Tools() {
   const { catalog, refresh } = useCatalog();
+  const [mine, setMine] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   async function connect(id: string, connected: boolean) {
@@ -38,11 +100,22 @@ export function Tools() {
   }
   return <main className="container models">
     <div className="page-title"><h1>MCP Tools</h1></div>
-    <p>Connect operator-approved tools for MCP blocks and agents. Only live runs contact a server.</p>
-    <p className="mode-note"><Icon name="approval" />Review the actual arguments before an action changes data.</p>
+    {catalog && <CatalogSwitch mine={mine} change={setMine} count={catalog.demo.tools.length} />}
     {catalog === undefined && <p role="status">Loading…</p>}
-    {(catalog === null || error) && <p role="alert">Tool settings unavailable. <button onClick={refresh}>Reload</button></p>}
-    {catalog && (catalog.tools.length ? <section className="model-grid">
+    {(catalog === null || (mine && error)) && <p role="alert">Tool settings unavailable. <button onClick={() => { setError(false); refresh(); }}>Reload</button></p>}
+    {catalog && !mine && <>
+      <p className="mode-note"><Icon name="mcp" />Read-only simulations · Choose a tool in an MCP block. No connections or external actions.</p>
+      <section className="model-grid builtins">
+        {catalog.demo.tools.map(tool => <article key={tool.id} className="panel">
+          <div><span className="tile"><Icon name="mcp" /></span><h2>{tool.name}</h2></div>
+          <p>{tool.description}</p>
+          <small>Demo · Offline</small>
+          <details><summary>Input schema</summary><pre>{JSON.stringify(tool.inputSchema, null, 2)}</pre></details>
+        </article>)}
+      </section>
+    </>}
+    {mine && <p className="mode-note"><Icon name="approval" />Only live runs contact connected servers. Review arguments before an action changes data.</p>}
+    {catalog && mine && (catalog.tools.length ? <section className="model-grid">
       {catalog.tools.map(t => <article key={t.id} className="panel">
         <div><span className="tile"><Icon name="mcp" /></span><h2>{t.name}</h2></div>
         <p>{t.id} · {t.readOnly ? 'Read only' : 'Approval required'}</p>
@@ -153,6 +226,7 @@ function Configuration({ catalog, agents, current, close }: {
 
 export function Settings({ agents }: { agents: boolean }) {
   const { catalog, refresh } = useCatalog();
+  const [mine, setMine] = useState(false);
   const [editing, setEditing] = useState<Agent | Provider | 'new'>();
   const [saved, setSaved] = useState(false);
   const title = agents ? 'Agents' : 'AI Providers';
@@ -163,22 +237,25 @@ export function Settings({ agents }: { agents: boolean }) {
     <main className="container models">
       <div className="page-title">
         <h1>{title}</h1>
-        {!editing && catalog && (canCreate ?
+        {mine && !editing && catalog && (canCreate ?
           <button className="primary" onClick={() => edit('new')}><Icon name="plus" />New {agents ? 'agent' : 'provider'}</button>
           : <a className="secondary" href="#providers">Set up AI Providers <Icon name="arrow" /></a>)}
       </div>
-      <p>{agents ? 'Give AI Agent blocks a role, instructions and a model.' :
-        'Configure a model for LLM blocks and agents. Connections are never tested automatically.'}</p>
+      {catalog && !editing && <CatalogSwitch mine={mine} change={value => { setMine(value); setSaved(false); }}
+        count={agents ? catalog.demo.agents.length : catalog.demo.providers.length} />}
+      {catalog && !mine && (agents ? <DemoAgents demo={catalog.demo} /> : <DemoProviders demo={catalog.demo} />)}
+      {mine && <p className="scope-note">{agents ? 'Give AI Agent blocks a role, instructions and a model.' :
+        'Configure a model for LLM blocks and agents. Connections are never tested automatically.'}</p>}
       {catalog === null && <p role="alert">Could not load settings. <button onClick={refresh}>Retry</button></p>}
       {catalog === undefined && <p role="status">Loading…</p>}
-      {catalog && <p className="mode-note"><Icon name="spark" />{catalog.live
+      {mine && catalog && <p className="mode-note"><Icon name="spark" />{catalog.live
         ? 'Live models available. Only Run live sends input and context to providers.'
         : 'Demo mode · No model calls or API keys required.'}</p>}
       {saved && <p role="status">Configuration saved.</p>}
       {catalog && editing && <Configuration key={editing === 'new' ? editing : editing.id}
         current={editing === 'new' ? undefined : editing} catalog={catalog} agents={agents}
         close={ok => { setEditing(undefined); if (ok) { refresh(); setSaved(true); } }} />}
-      {!editing && items && (items.length ? <section className="model-grid">
+      {mine && !editing && items && (items.length ? <section className="model-grid">
         {items.map(item => {
           const provider = 'kind' in item ? item : catalog?.providers.find(p => p.id === item.providerId);
           return (

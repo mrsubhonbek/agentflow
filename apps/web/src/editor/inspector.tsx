@@ -1,5 +1,6 @@
 import { blockLabelLimit, blocks, configLimit, type Catalog, type GraphEdge } from '@agentflow/shared';
 import { Icon } from '../icons.js';
+import { sampleArguments } from '../demo.js';
 import { portName } from './blocks.js';
 import { canConnect, type CanvasNode, type EditorState } from './store.js';
 
@@ -67,8 +68,10 @@ export function Inspector({ state, catalog }: { state: EditorState; catalog?: Ca
   const spec = blocks[type];
   const binding = type === 'agent' ? 'agentId' : type === 'llm' ? 'providerId' : undefined;
   const options = type === 'agent' ? catalog?.agents : catalog?.providers;
+  const builtins = type === 'agent' ? catalog?.demo.agents : catalog?.demo.providers;
   const tool = type === 'mcp' && data.config.arguments !== undefined
-    ? catalog?.tools.find(t => t.connected && t.id === data.config.tool) : undefined;
+    ? catalog?.demo.tools.find(t => t.id === data.config.tool) ??
+      catalog?.tools.find(t => t.connected && t.id === data.config.tool) : undefined;
   function configure(key: string, value: string) {
     update(id, { ...data, config: { ...data.config, [key]: value } });
   }
@@ -89,8 +92,14 @@ export function Inspector({ state, catalog }: { state: EditorState; catalog?: Ca
           }}>
             <option value="">Unbound · Demo only</option>
             {data.config[binding] && !options?.some(o => o.id === data.config[binding]) &&
+              !builtins?.some(o => o.id === data.config[binding]) &&
               <option value={data.config[binding]}>Unavailable configuration</option>}
-            {options?.map(o => <option key={o.id} value={o.id}>{o.name}{'model' in o && ` · ${o.model}`}</option>)}
+            <optgroup label="Built-in Demo">
+              {builtins?.map(o => <option key={o.id} value={o.id}>{o.name} · {o.model}</option>)}
+            </optgroup>
+            {!!options?.length && <optgroup label="My workspace">
+              {options.map(o => <option key={o.id} value={o.id}>{o.name}{'model' in o && ` · ${o.model}`}</option>)}
+            </optgroup>}
           </select>
         </label>
         {catalog === null && <p role="alert">Could not load model settings.</p>}
@@ -99,29 +108,37 @@ export function Inspector({ state, catalog }: { state: EditorState; catalog?: Ca
         </a>
       </>}
       {type === 'mcp' && <>
-        <label>Connected MCP tool
-          <select value={tool?.id ?? ''} onChange={event => {
+        <label>MCP tool
+          <select disabled={!catalog} value={data.config.arguments !== undefined ? data.config.tool : ''} onChange={event => {
             const selected = event.target.value;
-            update(id, { ...data, config: selected ? { tool: selected, arguments: '{}' } : { tool: '' } });
+            const demo = catalog?.demo.tools.find(t => t.id === selected);
+            update(id, { ...data, config: selected ? { tool: selected, arguments: demo ? sampleArguments(demo) : '{}' } : { tool: '' } });
           }}>
             <option value="">Unbound · Demo only</option>
-            {catalog?.tools.filter(t => t.connected).map(t =>
-              <option key={t.id} value={t.id}>{t.id} · {t.name}</option>)}
+            {data.config.arguments !== undefined && !tool && <option value={data.config.tool}>Unavailable tool</option>}
+            <optgroup label="Built-in Demo">
+              {catalog?.demo.tools.map(t => <option key={t.id} value={t.id}>{t.name} · Demo</option>)}
+            </optgroup>
+            {catalog?.tools.some(t => t.connected) && <optgroup label="Connected tools">
+              {catalog.tools.filter(t => t.connected).map(t =>
+                <option key={t.id} value={t.id}>{t.id} · {t.name}</option>)}
+            </optgroup>}
           </select>
         </label>
         <a className="config-link" href="#tools">Manage MCP Tools →</a>
         {tool && <>
-          <p>{tool.readOnly ? 'Read only' : 'Approval required'}</p>
+          <p>{'description' in tool ? `Demo · ${tool.description}` : tool.readOnly ? 'Read only' : 'Approval required'}</p>
           <details><summary>Input schema</summary><pre>{JSON.stringify(tool.inputSchema, null, 2)}</pre></details>
         </>}
         {data.config.arguments !== undefined && <>
-          {!tool && <p role="alert">Tool disconnected. Reconnect or select another tool.</p>}
+          {catalog && !tool && <p role="alert">Tool disconnected. Reconnect or select another tool.</p>}
           <label>Arguments (JSON)
             <textarea rows={6} maxLength={configLimit} value={data.config.arguments}
               onChange={e => configure('arguments', e.target.value)} />
           </label>
           <p className="privacy">{'Use "{{input.topic}}" or "{{context.notes}}" for dynamic values.'}</p>
         </>}
+        {catalog === null && <p role="alert">Could not load tools.</p>}
       </>}
       {!(type === 'mcp' && data.config.arguments !== undefined) && Object.entries(spec.fields).map(([key, title]) => (
         <label key={key}>{title}
