@@ -101,8 +101,10 @@ export function useExecution(id?: string) {
   };
 }
 
-export function stepEvents(run?: ExecutionDetail) {
-  const steps = new Map<string, ExecutionEvent>();
+export type StepEvent = Extract<ExecutionEvent, { nodeId: string }>;
+
+export function stepEvents(run?: Pick<ExecutionDetail, 'events'>) {
+  const steps = new Map<string, StepEvent>();
   for (const event of run?.events ?? []) {
     if (event.nodeId && event.status !== 'delta' && event.status !== 'usage') steps.set(event.nodeId, event);
   }
