@@ -57,10 +57,10 @@ export class WorkflowStore implements OnModuleInit {
     return this.query(`SELECT ${columns} FROM workflows ORDER BY created_at DESC, id DESC`);
   }
 
-  async create(input: WorkflowInput) {
+  async create(input: WorkflowInput, graph: WorkflowGraph = { nodes: [], edges: [] }) {
     const [workflow] = await this.query(
-      `INSERT INTO workflows (name, description) VALUES ($1, $2) RETURNING ${columns}`,
-      [input.name, input.description],
+      `INSERT INTO workflows (name, description, graph) VALUES ($1, $2, $3::jsonb) RETURNING ${columns}`,
+      [input.name, input.description, JSON.stringify(graph)],
     );
     return workflow;
   }

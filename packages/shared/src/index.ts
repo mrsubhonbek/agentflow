@@ -1,3 +1,5 @@
+import type { WorkflowGraph } from './graph';
+
 export * from './graph';
 export * from './execution';
 export * from './models';
@@ -22,6 +24,15 @@ export interface WorkflowInput {
 export interface Workflow extends WorkflowInput {
   id: string;
   createdAt: string;
+}
+
+export interface TemplateSummary extends WorkflowInput {
+  id: string;
+  category: 'Marketing' | 'Development' | 'Business' | 'Research' | 'Support' | 'Productivity' | 'Data' | 'HR';
+}
+
+export interface WorkflowTemplate extends TemplateSummary {
+  graph: WorkflowGraph;
 }
 
 export const nameLimit = 100;

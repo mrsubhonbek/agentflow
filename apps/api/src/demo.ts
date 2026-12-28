@@ -1,10 +1,10 @@
 import { demoCatalog, type BlockType, type GraphNode, type WorkflowGraph } from '@agentflow/shared';
 
-function block(id: string, type: BlockType, label: string, x: number, y: number, config: Record<string, string>): GraphNode {
+export function block(id: string, type: BlockType, label: string, x: number, y: number, config: Record<string, string>): GraphNode {
   return { id, type, position: { x, y }, data: { label, config } };
 }
 
-function link(source: string, target: string, sourceHandle = 'out', targetHandle = 'in') {
+export function link(source: string, target: string, sourceHandle = 'out', targetHandle = 'in') {
   return { id: `${source}-${target}`, source, target, sourceHandle, targetHandle };
 }
 
@@ -45,12 +45,12 @@ export const demoGraph: WorkflowGraph = {
   ],
 };
 
-function agent(id: string, task: string, x: number, y: number, instructions: string) {
+export function agent(id: string, task: string, x: number, y: number, instructions: string) {
   const profile = demoCatalog.agents.find(a => a.id === `demo:agent:${id}`)!;
   return block(id, 'agent', `${profile.name} · ${task}`, x, y, { agentId: profile.id, instructions });
 }
 
-function tool(id: string, x: number, y: number, args: Record<string, string>) {
+export function tool(id: string, x: number, y: number, args: Record<string, string | number>) {
   const entry = demoCatalog.tools.find(t => t.id === `demo:tool:${id}`)!;
   return block(id, 'mcp', entry.name, x, y, { tool: entry.id, arguments: JSON.stringify(args, null, 2) });
 }
