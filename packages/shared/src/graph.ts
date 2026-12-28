@@ -1,3 +1,5 @@
+import { demoCatalog } from './demo';
+
 // Port IDs are persisted, independently of the editable labels shown on the canvas.
 export const blocks = {
   trigger: { title: 'Trigger', inputs: [], outputs: ['out'], fields: { input: 'Sample input' } },
@@ -75,7 +77,10 @@ export function parseGraph(value: unknown): WorkflowGraph | GraphError {
     const config = (data as BlockData | null)?.config;
     if (type === 'mcp' && config && Object.hasOwn(config, 'arguments')) fields.push('arguments');
     if (binding && config && Object.hasOwn(config, binding)) {
-      if (typeof config[binding] !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(config[binding])) {
+      const id = config[binding];
+      const builtins = binding === 'agentId' ? demoCatalog.agents : demoCatalog.providers;
+      if (typeof id !== 'string' || (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) &&
+          !builtins.some(item => item.id === id))) {
         return { error: 'Invalid model configuration reference.', nodeId: node.id };
       }
       fields.push(binding);

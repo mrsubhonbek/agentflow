@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { containsCredential, type Approval, type ModelPlan, type RunContext, type StepResult, type Value, type WorkflowGraph } from '@agentflow/shared';
 import { render } from './condition';
-import { blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
+import { actionTools, blockCall, checkedTool, toolParameters } from './mcp';
 
 type Waiting = Extract<StepResult, { status: 'waiting' }>;
 const hidden = '[redacted]';
@@ -63,7 +63,7 @@ export function approvalFor(executionId: string, graph: WorkflowGraph, wait: Wai
   const edges = wait.call ? [{ target: gate.id, targetHandle: 'in' }] : graph.edges.filter(edge => edge.source === gate.id);
   const targets = edges.map(edge => {
     const node = byId.get(edge.target)!;
-    const tools = nodeTools(models, node.id);
+    const tools = actionTools(models, node.id);
     if (wait.call || (node.type === 'mcp' && tools.length)) {
       const call = wait.call ?? blockCall({ node, input: wait.input, context: wait.context });
       const parameters = toolParameters(checkedTool(tools, call), call);

@@ -1,4 +1,5 @@
 import type { Rates } from './usage';
+import type { demoCatalog, DemoTool } from './demo';
 
 export const providers = {
   openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini',
@@ -14,6 +15,7 @@ export type McpTool = {
 };
 export type Agent = { id: string; name: string; system: string; providerId: string; toolIds: string[] };
 export type Catalog = {
+  readonly demo: typeof demoCatalog;
   providers: Provider[]; agents: Agent[]; live: boolean; enabled: ProviderKind[];
   tools: (McpTool & { connected: boolean })[];
 };
@@ -22,9 +24,10 @@ export type Catalog = {
 // never a key, ciphertext or a digest of a key.
 export type ModelBinding = {
   providerId: string; provider: string; kind: ProviderKind; model: string;
-  agent?: string; system?: string; endpoint?: string; revision?: string;
+  agentId?: string; agent?: string; system?: string; endpoint?: string; revision?: string;
   rates?: Rates;
 };
 export type ModelPlan = {
   live: boolean; bindings: Record<string, ModelBinding>; tools?: Record<string, McpTool[]>;
+  demoTools?: Record<string, DemoTool>;
 };

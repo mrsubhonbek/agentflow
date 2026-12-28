@@ -84,7 +84,7 @@ export async function processExecution(client: PoolClient, id: string) {
       const binding = models && Object.hasOwn(models.bindings, nodeId) ? models.bindings[nodeId] : undefined;
       const emit = (text: string) => record('delta', nodeId, undefined, text);
       if (!models?.live) {
-        const output = demoTask(task, binding?.system);
+        const output = demoTask(task, binding);
         const remaining = mask(output.text).slice(streamed.get(nodeId) ?? 0);
         for (const chunk of remaining.match(/.{1,64}/gsu) ?? []) {
           await emit(chunk);

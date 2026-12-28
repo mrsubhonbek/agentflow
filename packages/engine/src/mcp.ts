@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import Ajv from 'ajv';
-import { containsCredential, type McpTool, type ModelPlan, type ToolCall, type Value } from '@agentflow/shared';
+import { containsCredential, type DemoTool, type McpTool, type ModelPlan, type ToolCall, type Value } from '@agentflow/shared';
 import { lookup, render } from './condition';
 import type { Task } from './types';
 import { records } from './providers';
@@ -13,7 +13,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Only operator schemas are compiled. Never feed untrusted discovery data to Ajv.
+// Only operator or built-in schemas. Never compile untrusted discovery data.
 function validator(schema: McpTool['inputSchema']) {
   check(object(schema) && schema.type === 'object' && !Object.hasOwn(schema, '$async'));
   return new Ajv({ strictKeywords: true, strictNumbers: true, ownProperties: true, logger: false }).compile(schema);
@@ -45,6 +45,13 @@ export function nodeTools(models: ModelPlan | undefined, id: string) {
   return models?.live && models.tools && Object.hasOwn(models.tools, id) ? models.tools[id] : [];
 }
 
+// Approval previews can describe either mode. Live dispatch still accepts only
+// operator tools from nodeTools, never a local definition.
+export function actionTools(models: ModelPlan | undefined, id: string): (DemoTool | McpTool)[] {
+  if (!models?.live && models?.demoTools && Object.hasOwn(models.demoTools, id)) return [models.demoTools[id]];
+  return nodeTools(models, id);
+}
+
 function resolve(value: Value, task: Task): Value {
   if (Array.isArray(value)) return value.map(item => resolve(item, task));
   if (object(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, task)]));
@@ -68,7 +75,7 @@ export function blockCall(task: Task): ToolCall {
   return { tool: config.tool, arguments: args };
 }
 
-export function checkedTool(tools: McpTool[], call: ToolCall) {
+export function checkedTool<T extends DemoTool | McpTool>(tools: T[], call: ToolCall) {
   check(object(call) && Object.keys(call).length === 2 && object(call.arguments));
   const tool = tools.find(t => t.id === call.tool);
   // Reject values that JSON would silently change (e.g. 1e500 becomes null),
@@ -83,8 +90,9 @@ export function checkedTool(tools: McpTool[], call: ToolCall) {
   return tool;
 }
 
-export function toolParameters(tool: McpTool, call: ToolCall) {
-  return { tool: tool.name, id: tool.id, destination: tool.endpoint, arguments: JSON.stringify(call.arguments, null, 2) };
+export function toolParameters(tool: McpTool | DemoTool, call: ToolCall) {
+  const destination = 'endpoint' in tool ? tool.endpoint : 'Local simulation';
+  return { tool: tool.name, id: tool.id, destination, arguments: JSON.stringify(call.arguments, null, 2) };
 }
 
 // Streamable HTTP, one short-lived session per operation. No ambient credentials,

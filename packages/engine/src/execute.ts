@@ -1,6 +1,7 @@
-import { blocks, type ToolCall, type WorkflowGraph } from '@agentflow/shared';
+import { blocks, hasDemoBindings, isDemoId, type ModelBinding, type ToolCall, type WorkflowGraph } from '@agentflow/shared';
 import { approvalFor, approvalMask } from './approval';
-import { blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
+import { actionTools, blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
+import { simulateModel, simulateTool } from './demo';
 import { render } from './condition';
 import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
 import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
@@ -13,12 +14,16 @@ function sample(text: string): Value {
   }
 }
 
-export function demoTask({ node, input, context }: Task, system?: string) {
+export function demoTask({ node, input, context }: Task, binding?: ModelBinding | string) {
   const { config } = node.data;
-  const prompt = config.instructions ?? config.prompt ?? config.tool;
+  const prompt = render(config.instructions ?? config.prompt ?? config.tool, input, context);
+  if (typeof binding === 'object' && isDemoId(binding.providerId)) {
+    return simulateModel(binding, prompt, input);
+  }
+  const system = typeof binding === 'string' ? binding : binding?.system;
   return {
     simulated: true,
-    text: `[Demo: simulated ${blocks[node.type].title}] ${system ? `${system}\n` : ''}${render(prompt, input, context)}`,
+    text: `[Demo: simulated ${blocks[node.type].title}] ${system ? `${system}\n` : ''}${prompt}`,
   };
 }
 
@@ -94,7 +99,7 @@ async function perform({ node, condition }: Step, active: ActiveInput[], initial
       const task = { node: structuredClone(node), input, context };
       const tools = nodeTools(options.models, nodeId);
       const saved = options.checkpoints?.get(nodeId);
-      if (type === 'mcp' && options.models?.live && options.models.tools) {
+      if (type === 'mcp' && (options.models?.live ? options.models.tools : actionTools(options.models, nodeId).length)) {
         return { nodeId, status: 'waiting', request: 'Run MCP tool?', input, context, call: blockCall(task) };
       }
       if (type === 'agent' && tools.length) {
@@ -105,7 +110,8 @@ async function perform({ node, condition }: Step, active: ActiveInput[], initial
         checkedTool(tools, call);
         return { nodeId, status: 'waiting', request: 'Run agent’s MCP tool?', input, context, call };
       }
-      const output = await (options.executeTask ?? demoTask)(task);
+      const binding = options.models && Object.hasOwn(options.models.bindings, nodeId) ? options.models.bindings[nodeId] : undefined;
+      const output = options.executeTask ? await options.executeTask(task) : demoTask(task, binding);
       return structuredClone({ nodeId, status: 'completed', output, context: task.context });
     }
   }
@@ -122,19 +128,26 @@ async function decide(wait: Waiting, graph: WorkflowGraph, options: RunOptions):
       approvalFor(approvals.executionId, graph, gate, models).key);
     // Validate the actual typed arguments before a preview can reach the journal.
     const validate = (target: string, proposal: ToolCall) => {
-      const tool = checkedTool(nodeTools(models, target), proposal);
+      const tool = checkedTool(actionTools(models, target), proposal);
       if (Object.values(toolParameters(tool, proposal)).some(value => mask(value) !== value)) throw new Error();
       return tool;
     };
     if (!call) {
       for (const edge of graph.edges.filter(e => e.source === nodeId)) {
         const node = graph.nodes.find(n => n.id === edge.target)!;
-        if (node.type === 'mcp' && nodeTools(models, node.id).length) {
+        if (node.type === 'mcp' && actionTools(models, node.id).length) {
           validate(node.id, blockCall({ node, input, context }));
         }
       }
     }
     const tool = call && validate(nodeId, call);
+    // A local preview goes through the same argument and privacy checks even
+    // without an upstream gate, but never reaches the external dispatcher.
+    if (tool && !('endpoint' in tool)) {
+      if (!call || models?.live) throw new Error('Invalid local preview.');
+      return { nodeId, status: 'completed', output: simulateTool(tool, call.arguments), context };
+    }
+    if (tool && !models?.live) throw new Error('Live tool in Demo plan.');
     let decision = decisionFor(wait);
     if (tool && !decision && graph.nodes.find(n => n.id === nodeId)?.type === 'mcp') {
       // Only a direct gate previews this very block's resolved arguments. Its
@@ -163,6 +176,9 @@ export async function executeWorkflow(value: unknown, options: RunOptions = {}):
   };
   const hooks = { ...options, approvals, checkpoints: new Map(options.checkpoints) };
   const graph = { nodes: order.map(step => step.node), edges: order.flatMap(step => step.outgoing) };
+  if (options.models?.live && hasDemoBindings(graph, options.models)) {
+    throw new Error('Demo bindings cannot run live.');
+  }
   const tasks = new Map<string, Promise<StepResult>>();
   for (const step of order) {
     // Await only direct predecessors, not an entire topological level.

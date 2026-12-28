@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { allowedTools, endpoint, runtimePolicy, sealKey } from '@agentflow/engine';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  containsCredential, providers, type Agent, type Catalog, type ModelBinding, type ModelPlan,
+  containsCredential, demoCatalog, hasDemoBindings, isDemoId, providers, type Agent, type Catalog, type ModelBinding, type ModelPlan,
   type McpTool, type Provider, type ProviderKind, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
@@ -55,6 +55,7 @@ export class Models {
 
   async catalog(): Promise<Catalog> {
     return {
+      demo: structuredClone(demoCatalog),
       providers: await this.query<Provider>(`SELECT ${providerFields} FROM ai_providers ORDER BY name,id`),
       agents: await this.query<Agent>(`SELECT ${agentFields} FROM agents ORDER BY name,id`),
       tools: await this.tools(),
@@ -163,18 +164,41 @@ export class Models {
 
   async snapshot(graph: WorkflowGraph, live: boolean): Promise<ModelPlan | null> {
     const tasks = graph.nodes.filter(n => n.type === 'llm' || n.type === 'agent' || n.type === 'mcp');
-    if (!live && !tasks.some(n => n.data.config.agentId || n.data.config.providerId)) return null;
+    const builtin = hasDemoBindings(graph);
+    if (live && builtin) throw new BadRequestException('Demo bindings cannot run live.');
+    if (!live && !builtin && !tasks.some(n => n.data.config.agentId || n.data.config.providerId)) return null;
     if (live && (!runtimePolicy.externalCalls || !tasks.length)) throw new BadRequestException('Live models unavailable.');
     // Both sides of the binding must come from the same database snapshot.
-    const [settings] = await this.query<Settings>(`
+    const needsSettings = tasks.some(({ data: { config } }) => {
+      const id = config.agentId ?? config.providerId;
+      return id && !isDemoId(id);
+    });
+    const [settings] = needsSettings ? await this.query<Settings>(`
       SELECT ARRAY(SELECT row_to_json(p) FROM (SELECT ${providerFields},revision,destination FROM ai_providers) p) AS providers,
-        ARRAY(SELECT row_to_json(a) FROM (SELECT ${agentFields} FROM agents) a) AS agents`);
+        ARRAY(SELECT row_to_json(a) FROM (SELECT ${agentFields} FROM agents) a) AS agents`) : [];
     const entries: [string, ModelBinding][] = [];
     const tools: Record<string, McpTool[]> = Object.create(null);
+    const demoTools: NonNullable<ModelPlan['demoTools']> = Object.create(null);
     const connected = live && tasks.some(n => n.type !== 'llm') ? await this.tools() : [];
     for (const { id, type, data: { config } } of tasks) {
+      if (type === 'mcp' && isDemoId(config.tool)) {
+        const tool = demoCatalog.tools.find(t => t.id === config.tool);
+        if (!tool || !config.arguments) throw new BadRequestException('Select a Demo tool and supply arguments.');
+        demoTools[id] = structuredClone(tool);
+        continue;
+      }
       if (!live && !config.agentId && !config.providerId) continue;
-      const agent = settings.agents.find(a => a.id === config.agentId);
+      if (isDemoId(config.agentId) || isDemoId(config.providerId)) {
+        const agent = demoCatalog.agents.find(a => a.id === config.agentId);
+        const provider = demoCatalog.providers.find(p => p.id === (type === 'agent' ? agent?.providerId : config.providerId));
+        if (!provider) throw new BadRequestException('Invalid Demo model binding.');
+        entries.push([id, {
+          providerId: provider.id, provider: provider.name, kind: provider.kind, model: provider.model,
+          agentId: agent?.id, agent: agent?.name, system: agent?.system,
+        }]);
+        continue;
+      }
+      const agent = settings?.agents.find(a => a.id === config.agentId);
       const ids = type === 'mcp' ? [config.tool] : agent?.toolIds ?? [];
       if (live && ids.length) {
         tools[id] = ids.map(toolId => {
@@ -189,7 +213,7 @@ export class Models {
         });
       }
       if (type === 'mcp') continue;
-      const provider = settings.providers.find(p => p.id === (type === 'agent' ? agent?.providerId : config.providerId));
+      const provider = settings?.providers.find(p => p.id === (type === 'agent' ? agent?.providerId : config.providerId));
       const destination = provider && endpoint(provider.kind);
       if (!provider || (live && (!destination || (provider.kind !== 'ollama' &&
           (!provider.revision || provider.destination !== destination))))) {
@@ -199,11 +223,14 @@ export class Models {
       }
       entries.push([id, {
         providerId: provider.id, provider: provider.name, kind: provider.kind, model: provider.model,
-        agent: agent?.name, system: agent?.system, endpoint: live ? destination : undefined,
+        agentId: agent?.id, agent: agent?.name, system: agent?.system, endpoint: live ? destination : undefined,
         revision: live ? provider.revision ?? undefined : undefined,
         rates: live ? provider.rates ?? undefined : undefined,
       }]);
     }
-    return { live, bindings: Object.fromEntries(entries), tools: live ? tools : undefined };
+    return {
+      live, bindings: Object.fromEntries(entries), tools: live ? tools : undefined,
+      demoTools: Object.keys(demoTools).length ? demoTools : undefined,
+    };
   }
 }

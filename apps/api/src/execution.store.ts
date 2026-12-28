@@ -2,7 +2,10 @@ import {
   BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
-import type { Execution, ExecutionDetail, ExecutionEvent, HistoryRun, ModelPlan, WorkflowGraph } from '@agentflow/shared';
+import {
+  hasDemoBindings, isDemoId, type Execution, type ExecutionDetail, type ExecutionEvent,
+  type HistoryRun, type ModelPlan, type WorkflowGraph,
+} from '@agentflow/shared';
 import { Connections } from './connections';
 import { Models } from './models';
 
@@ -55,7 +58,8 @@ type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matche
 // Never modify the durable graph or checkpoints. Suppress a sensitive result
 // rather than passing its rendered request/output to the console or SSE.
 function tracePreview(graph: WorkflowGraph) {
-  if (!graph.nodes.some(node => ['approval','mcp','agent'].includes(node.type))) return (event: ExecutionEvent) => event;
+  if (!graph.nodes.some(node => ['approval','mcp','agent'].includes(node.type) ||
+      isDemoId(node.data.config.providerId))) return (event: ExecutionEvent) => event;
   const mask = approvalMask(graph);
   for (const { data } of graph.nodes) {
     data.label = mask(data.label);
@@ -99,7 +103,10 @@ export class ExecutionStore {
       throw new ConflictException('Rerun requires the original execution mode and explicit live consent.');
     }
     const models = rerun ? snapshot.models : await this.models.snapshot(snapshot.graph, live);
-    if (rerun && models?.live) await this.models.refreshRates(models);
+    if (rerun && models?.live) {
+      if (hasDemoBindings(snapshot.graph, models)) throw new BadRequestException('Demo bindings cannot run live.');
+      await this.models.refreshRates(models);
+    }
 
     // The queued row IS the outbox entry. No Redis operation in the HTTP request.
     const [created] = await this.query<Execution>(`
