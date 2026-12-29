@@ -224,13 +224,15 @@ function Configuration({ catalog, agents, current, close }: {
   );
 }
 
-export function Settings({ agents }: { agents: boolean }) {
+export function Settings({ agents, createAgent }: { agents: boolean; createAgent: boolean }) {
   const { catalog, refresh } = useCatalog();
-  const [mine, setMine] = useState(false);
-  const [editing, setEditing] = useState<Agent | Provider | 'new'>();
+  const [workspace, setMine] = useState(false);
+  const [selection, setEditing] = useState<Agent | Provider | 'new'>();
   const [saved, setSaved] = useState(false);
   const title = agents ? 'Agents' : 'AI Providers';
   const canCreate = !agents || !!catalog?.providers.length;
+  const mine = createAgent || workspace;
+  const editing = createAgent && canCreate ? 'new' : selection;
   const items = agents ? catalog?.agents : catalog?.providers;
   const edit = (value: Agent | Provider | 'new') => { setSaved(false); setEditing(value); };
   return (
@@ -241,7 +243,11 @@ export function Settings({ agents }: { agents: boolean }) {
           <button className="primary" onClick={() => edit('new')}><Icon name="plus" />New {agents ? 'agent' : 'provider'}</button>
           : <a className="secondary" href="#providers">Set up AI Providers <Icon name="arrow" /></a>)}
       </div>
-      {catalog && !editing && <CatalogSwitch mine={mine} change={value => { setMine(value); setSaved(false); }}
+      {catalog && !editing && <CatalogSwitch mine={mine} change={value => {
+        if (createAgent) location.replace('#agents');
+        setMine(value);
+        setSaved(false);
+      }}
         count={agents ? catalog.demo.agents.length : catalog.demo.providers.length} />}
       {catalog && !mine && (agents ? <DemoAgents demo={catalog.demo} /> : <DemoProviders demo={catalog.demo} />)}
       {mine && <p className="scope-note">{agents ? 'Give AI Agent blocks a role, instructions and a model.' :
@@ -251,10 +257,18 @@ export function Settings({ agents }: { agents: boolean }) {
       {mine && catalog && <p className="mode-note"><Icon name="spark" />{catalog.live
         ? 'Live models available. Only Run live sends input and context to providers.'
         : 'Demo mode · No model calls or API keys required.'}</p>}
-      {saved && <p role="status">Configuration saved.</p>}
+      {saved && !createAgent && <p role="status">Configuration saved.</p>}
       {catalog && editing && <Configuration key={editing === 'new' ? editing : editing.id}
         current={editing === 'new' ? undefined : editing} catalog={catalog} agents={agents}
-        close={ok => { setEditing(undefined); if (ok) { refresh(); setSaved(true); } }} />}
+        close={ok => {
+          if (createAgent) {
+            setMine(true);
+            location.replace('#agents');
+          }
+          setEditing(undefined);
+          setSaved(ok);
+          if (ok) refresh();
+        }} />}
       {mine && !editing && items && (items.length ? <section className="model-grid">
         {items.map(item => {
           const provider = 'kind' in item ? item : catalog?.providers.find(p => p.id === item.providerId);

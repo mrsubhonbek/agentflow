@@ -16,8 +16,10 @@ import { Dashboard } from './dashboard.js';
 import { Templates } from './templates.js';
 import { Playground } from './playground-page.js';
 import { NotificationCenter } from './notification-center.js';
+import { loadWorkflows, recentWorkflows } from './workflows.js';
 
-const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
+const currentPage = () => location.hash === '#workflows/new' ? 'Workflows' : location.hash === '#agents/new' ? 'Agents' :
+  location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' : location.hash === '#templates' ? 'Templates' :
     location.hash === '#playground' ? 'Agent Playground' :
     /^#usage(\/(live|demo))?$/.test(location.hash) ? location.hash : location.hash === '#settings' ? 'Settings' :
@@ -118,7 +120,7 @@ function WorkflowList({ items, dashboard, open }: {
   if (!items.length) return <Empty dashboard={dashboard} />;
   return (
     <ul className={dashboard ? 'recent' : 'collection'}>
-      {(dashboard ? items.slice(0, 4) : items).map(item => (
+      {(dashboard ? recentWorkflows(items) : items).map(item => (
         <li key={item.id}>
           <button className="workflow" onClick={() => {
             if (dashboard) open(item);
@@ -143,7 +145,8 @@ function App() {
   const [items, setItems] = useState<Workflow[] | null>();
   const [health, setHealth] = useState<HealthReport | null>();
   const [attempt, setAttempt] = useState(0);
-  const [dialog, setDialog] = useState<Workflow | 'new' | null>(null);
+  const [dialog, setDialog] = useState<Workflow | 'new' | null>(location.hash === '#workflows/new' ? 'new' : null);
+  const [createAgent, setCreateAgent] = useState(location.hash === '#agents/new');
   const dashboard = page === 'Dashboard';
   const executions = page.startsWith('#executions');
   const approvals = page.startsWith('#approvals');
@@ -161,7 +164,8 @@ function App() {
       }
       unsaved.current = false;
       setPage(currentPage());
-      setDialog(null);
+      setDialog(location.hash === '#workflows/new' ? 'new' : null);
+      setCreateAgent(location.hash === '#agents/new');
       window.scrollTo(0, 0);
     }
     window.addEventListener('hashchange', navigate);
@@ -176,12 +180,8 @@ function App() {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
     setItems(undefined);
     setHealth(undefined);
-    fetch('/api/workflows', { signal })
-      .then(async response => {
-        if (!response.ok) throw new Error();
-        const workflows: Workflow[] = await response.json();
-        if (!request.signal.aborted) setItems(workflows);
-      })
+    loadWorkflows(signal)
+      .then(workflows => { if (!request.signal.aborted) setItems(workflows); })
       .catch(() => { if (!request.signal.aborted) setItems(null); });
     if (dashboard) {
       fetch('/api/health', { signal })
@@ -201,10 +201,14 @@ function App() {
   if (usage) return <>{navigation}<Usage key={page} initial={page === '#usage/live' ? 'live' : page === '#usage/demo' ? 'demo' : 'examples'} /></>;
   if (page === 'Settings') return <>{navigation}<CostSettings /></>;
   if (page === 'MCP Tools') return <>{navigation}<Tools /></>;
-  if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} /></>;
+  if (settings) return <>{navigation}<Settings key={page} agents={page === 'Agents'} createAgent={createAgent} /></>;
   if (executions) return <>{navigation}<Executions key={page} id={page.split('/')[1]} replay={page.split('/')[2] === 'replay'} /></>;
   if (approvals) return <>{navigation}<Approvals key={page} id={page.split('/')[1]} /></>;
 
+  function closeDialog() {
+    if (location.hash === '#workflows/new') history.replaceState(null, '', '#workflows');
+    setDialog(null);
+  }
   const create = (
     <button className="primary" onClick={() => setDialog('new')}>
       <Icon name="plus" size={19} />New workflow
@@ -259,10 +263,10 @@ function App() {
       {dialog && (
         <WorkflowDialog
           value={dialog}
-          close={() => setDialog(null)}
+          close={closeDialog}
           saved={workflow => {
             setItems(previous => [workflow, ...(previous ?? [])]);
-            setDialog(null);
+            closeDialog();
           }}
         />
       )}

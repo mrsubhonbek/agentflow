@@ -3,10 +3,11 @@ import {
   Background, BackgroundVariant, Controls, ReactFlow, type ReactFlowInstance,
 } from '@xyflow/react';
 import { useStore } from 'zustand';
-import { hasDemoBindings, isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
+import { hasDemoBindings, isActive, parseGraph } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
 import { NotificationCenter } from '../notification-center.js';
+import { loadWorkflow, type WorkflowDocument } from '../workflows.js';
 import { useCatalog } from '../models.js';
 import { edgeOptions, nodeTypes, Palette } from './blocks.js';
 import { Inspector } from './inspector.js';
@@ -14,7 +15,6 @@ import { canConnect, createEditor, graphOf, type EditorState } from './store.js'
 import '@xyflow/react/style.css';
 import './editor.css';
 
-type WorkflowDocument = Workflow & { graph: WorkflowGraph };
 type Guard = RefObject<boolean>;
 type Flow = ReactFlowInstance<EditorState['nodes'][number], EditorState['edges'][number]>;
 const fit = { padding: 32, maxZoom: 1 };
@@ -231,13 +231,11 @@ export function Editor({ id, unsaved }: { id: string; unsaved: Guard }) {
     document.title = 'Workflow editor · AgentFlow';
     const request = new AbortController();
     setError('');
-    fetch(`/api/workflows/${id}/graph`, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]) })
-      .then(async response => {
-        if (response.status === 404) return setError('Workflow not found.');
-        if (!response.ok) throw new Error();
-        const result: WorkflowDocument = await response.json();
-        if (result.id !== id || 'error' in parseGraph(result.graph)) throw new Error();
-        if (!request.signal.aborted) setWorkflow(result);
+    loadWorkflow(id, request.signal)
+      .then(result => {
+        if (request.signal.aborted) return;
+        if (!result) setError('Workflow not found.');
+        else setWorkflow(result);
       })
       .catch(() => { if (!request.signal.aborted) setError('Can’t load this workflow.'); });
     return () => request.abort();
