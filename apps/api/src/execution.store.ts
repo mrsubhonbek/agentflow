@@ -3,9 +3,9 @@ import {
 } from '@nestjs/common';
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
 import {
-  hasDemoBindings, historyRun, isDemoId, type DashboardEvent, type DashboardScope, type Execution, type ExecutionDetail, type ExecutionEvent,
+  hasDemoBindings, historyRun, type DashboardEvent, type DashboardScope, type Execution, type ExecutionDetail, type ExecutionEvent,
   type ExecutionNotification,
-  type HistoryFacts, type HistoryRun, type ModelPlan, type WorkflowGraph,
+  type HistoryFacts, type HistoryRun, type ModelPlan, type StepResult, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
 import { dashboardPeriod, dashboardSummary } from './dashboard';
@@ -56,8 +56,9 @@ export const executionSchema = `
   DROP INDEX IF EXISTS execution_node_phase;
 `;
 
+const liveMode = `coalesce((models->>'live')::boolean,false) AS live`;
 const summary = `id, workflow_id AS "workflowId", name, rerun_of AS "rerunOf", created_at AS "createdAt", status,
-  example, coalesce((models->>'live')::boolean,false) AS live`;
+  example, ${liveMode}`;
 const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
   node_id AS "nodeId", status, result, message, usage FROM execution_events`;
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
@@ -73,23 +74,49 @@ function projectHistory({ phases, attempts, lastEventAt, createdAt, ...run }: Hi
     { phases, attempts, lastEventAt: new Date(lastEventAt).toISOString() });
 }
 
-// Never modify the durable graph or checkpoints. Suppress a sensitive result
-// rather than passing its rendered request/output to the console or SSE.
-function tracePreview(graph: WorkflowGraph) {
-  if (!graph.nodes.some(node => ['approval','mcp','agent'].includes(node.type) ||
-      isDemoId(node.data.config.providerId))) return (event: ExecutionEvent) => event;
-  const mask = approvalMask(graph);
-  for (const { data } of graph.nodes) {
-    data.label = mask(data.label);
-    for (const [name, text] of Object.entries(data.config)) data.config[name] = mask(text);
+// Decide visibility before projecting any frame: a seek to an earlier delta
+// must not recover a withheld checkpoint. Parallel nodes have separate streams.
+function tracePreview(mask: ReturnType<typeof approvalMask>, live: boolean, batch: ExecutionEvent[], context = batch) {
+  function hideResult(result: StepResult) {
+    // Check nested strings before JSON escaping obscures fields in embedded JSON.
+    let sensitive = false;
+    const text = JSON.stringify(result, (_, value: unknown) => {
+      if (typeof value === 'string' && mask(value) !== value) sensitive = true;
+      return value;
+    });
+    return sensitive || mask(text) !== text || text.includes('[redacted]');
   }
-  return (event: ExecutionEvent): ExecutionEvent => {
-    if (event.nodeId !== null && event.result) {
-      const text = JSON.stringify(event.result);
-      if (mask(text) !== text) return { ...event, result: null };
+
+  const streams = new Map<string, string>();
+  const hidden = new Set<string>();
+  const completed = new Set<string>();
+  for (const event of context) {
+    if (event.nodeId === null) continue;
+    const { nodeId, status } = event;
+    if (status === 'delta') streams.set(nodeId, (streams.get(nodeId) ?? '') + event.message);
+    if (status === 'completed') completed.add(nodeId);
+    if (event.result) {
+      if (hideResult(event.result)) hidden.add(nodeId);
+    } else if (status === 'completed' || status === 'failed' || status === 'waiting') {
+      hidden.add(nodeId);
+    }
+  }
+  for (const [id, text] of streams) {
+    if (mask(text, !completed.has(id)) !== text) hidden.add(id);
+  }
+  return batch.map((event): ExecutionEvent => {
+    if ('message' in event && event.message) {
+      const message = event.status === 'delta' && hidden.has(event.nodeId) ? '[redacted]' : mask(event.message);
+      if (!live && event.status === 'delta' && message !== event.message) {
+        return { ...event, message, characters: [...event.message].length };
+      }
+      event = { ...event, message };
+    }
+    if (event.nodeId !== null && event.result && hideResult(event.result)) {
+      return { ...event, result: null };
     }
     return event;
-  };
+  });
 }
 
 @Injectable()
@@ -240,20 +267,33 @@ export class ExecutionStore {
         FROM (${events} WHERE execution_id = $1) e) AS events
       FROM executions WHERE id = $1`, [id]);
     if (!run) throw new NotFoundException('Execution not found.');
-    run.events = run.events.map(tracePreview(run.graph));
-    return run;
+    const mask = approvalMask(run.graph);
+    const graph = structuredClone(run.graph);
+    for (const { data } of graph.nodes) {
+      data.label = mask(data.label);
+      for (const [name, text] of Object.entries(data.config)) data.config[name] = mask(text);
+    }
+    return { ...run, graph, events: tracePreview(mask, !!run.live, run.events) };
   }
 
   async cursor(id: string, after: number) {
-    const [run] = await this.query<{ seq: number; status: Execution['status']; graph: WorkflowGraph }>(
-      'SELECT seq, status, graph FROM executions WHERE id = $1', [id]);
+    const [run] = await this.query<{ seq: number; status: Execution['status']; graph: WorkflowGraph; live: boolean }>(
+      `SELECT seq, status, graph, ${liveMode} FROM executions WHERE id = $1`, [id]);
     if (!run) throw new NotFoundException('Execution not found.');
     if (after > run.seq) throw new BadRequestException('Unknown event ID.');
-    return { seq: run.seq, status: run.status, preview: tracePreview(run.graph) };
-  }
-
-  read(id: string, after: number) {
-    return this.query<ExecutionEvent>(
-      `${events} WHERE execution_id = $1 AND seq > $2 ORDER BY seq LIMIT 64`, [id, after]);
+    const mask = approvalMask(run.graph);
+    const read = async (seq: number) => {
+      const batch = await this.query<ExecutionEvent>(
+        `${events} WHERE execution_id = $1 AND seq > $2 ORDER BY seq LIMIT 64`, [id, seq]);
+      const nodes = new Set(batch.flatMap(e => e.status === 'delta' ? [e.nodeId] : []));
+      // A cursor or a batch boundary can bisect a secret. Inspect the complete
+      // recorded streams for these nodes, but deliver only the requested page.
+      const context = nodes.size ? await this.query<ExecutionEvent>(
+        `${events} WHERE execution_id = $1 AND node_id = ANY($2)
+          AND (status IN ('delta','completed','failed','waiting') OR result IS NOT NULL) ORDER BY seq`,
+        [id, [...nodes]]) : batch;
+      return tracePreview(mask, run.live, batch, context);
+    };
+    return { seq: run.seq, status: run.status, read };
   }
 }

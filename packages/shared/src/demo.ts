@@ -77,9 +77,14 @@ export function isDemoId(id?: string) {
   return id?.startsWith('demo:') === true;
 }
 
+// AF10 stored a free-form description in tool, even when it started with "demo:".
+export function isDemoToolBinding(config: Record<string, string>) {
+  return Object.hasOwn(config, 'arguments') && isDemoId(config.tool);
+}
+
 export function hasDemoBindings(graph: WorkflowGraph, models?: ModelPlan) {
   return graph.nodes.some(({ data: { config } }) =>
-    isDemoId(config.agentId) || isDemoId(config.providerId) || isDemoId(config.tool)) ||
+    isDemoId(config.agentId) || isDemoId(config.providerId) || isDemoToolBinding(config)) ||
     !!models?.demoTools || Object.values(models?.bindings ?? {}).some(binding =>
       isDemoId(binding.providerId) || isDemoId(binding.agentId)) ||
     Object.values(models?.tools ?? {}).some(list => list.some(tool => isDemoId(tool.id)));

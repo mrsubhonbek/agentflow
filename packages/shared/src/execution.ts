@@ -35,7 +35,8 @@ export type StepResult = { nodeId: string } & (
 export type ExecutionStatus = 'queued' | 'running' | 'completed' | 'failed' | 'waiting';
 export type ExecutionEvent = { seq: number; at: string } & (
   | { status: ExecutionStatus; nodeId: null; message?: string | null }
-  | { status: 'delta' | 'calling'; nodeId: string; message: string; result?: null }
+  | { status: 'delta'; nodeId: string; message: string; result?: null; characters?: number }
+  | { status: 'calling'; nodeId: string; message: string; result?: null }
   | { status: 'usage'; nodeId: string; usage: Receipt; result?: null }
   | { status: 'running' | StepResult['status'] | Decision; nodeId: string; result?: StepResult | null }
 );

@@ -85,10 +85,10 @@ export class ExecutionsController {
     try {
       // One durable cursor for catch-up and live delivery, no subscribe/read race.
       while (!response.destroyed) {
-        const batch = await this.store.read(id, seq);
+        const batch = await run.read(seq);
         for (const event of batch) {
           if (response.destroyed) return;
-          response.write(`id: ${event.seq}\ndata: ${JSON.stringify(run.preview(event))}\n\n`);
+          response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
           seq = event.seq;
           if (event.nodeId === null && !canResume(event.status)) return;
           while (response.writableNeedDrain && !response.destroyed) await delay(50);

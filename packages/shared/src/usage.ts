@@ -102,7 +102,8 @@ export function detailHistory({ graph, models, events, ...run }: ExecutionDetail
     const step = started.get(nodeId);
     if (!step) continue;
     if (status === 'usage') step.receipt = event.usage;
-    if (status === 'delta' && !run.live) step.characters += [...event.message].length;
+    // Masked Demo deltas carry the journal's code point count, not the placeholder length.
+    if (status === 'delta' && !run.live) step.characters += event.characters ?? [...event.message].length;
     if (status === 'waiting') step.waitingAt = at;
     if (status === 'completed' || status === 'failed') {
       step.endedAt = at;

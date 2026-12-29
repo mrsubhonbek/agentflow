@@ -20,27 +20,56 @@ function sensitive(field: string) {
 // original field name. Track those values for previews, never for authorization.
 export function approvalMask(graph: WorkflowGraph) {
   const secrets = new Set<string>();
-  function collect(value: Value, privateValue: boolean) {
-    if (value && typeof value === 'object') {
-      for (const [field, item] of Object.entries(value)) collect(item, privateValue || sensitive(field));
-    } else if (privateValue && value !== null && value !== '') {
-      secrets.add(String(value));
-      secrets.add(JSON.stringify(String(value)).slice(1, -1));
-    }
-  }
+  const pending: { value: Value; privateValue: boolean; layers: number }[] = [];
   for (const node of graph.nodes) {
     if (node.type !== 'trigger' && node.type !== 'context') continue;
     const config = node.data.config;
-    const text = config.input ?? config.text;
     const privateValue = node.type === 'context' && sensitive(node.id);
-    try {
-      collect(JSON.parse(text), privateValue);
-    } catch {
-      collect(text, privateValue);
+    pending.push({ value: config.input ?? config.text, privateValue, layers: 0 });
+  }
+  while (pending.length) {
+    const { value, privateValue, layers } = pending.pop()!;
+    if (value === null || value === '') continue;
+    if (typeof value === 'object') {
+      for (const [field, item] of Object.entries(value)) {
+        pending.push({ value: item, privateValue: privateValue || sensitive(field), layers });
+      }
+      continue;
+    }
+
+    // Keep the original and the escaped forms introduced by each enclosing
+    // JSON string and by serializing the input again in a model response.
+    if (privateValue || (typeof value === 'string' && safeText(value) !== value)) {
+      let text = String(value);
+      for (let i = 0; i <= layers + 1; i++) {
+        secrets.add(text);
+        const escaped = JSON.stringify(text).slice(1, -1);
+        if (escaped === text) break;
+        text = escaped;
+      }
+    }
+
+    // Parse the config as the engine does (including numeric scalars).
+    // Inside it only containers and quoted strings can expose more fields;
+    // each successful decode consumes delimiters, so plain text is terminal.
+    if (typeof value === 'string' && (layers === 0 || /^\s*["[{]/.test(value))) {
+      try {
+        pending.push({ value: JSON.parse(value), privateValue, layers: layers + 1 });
+      } catch {
+        // A malformed fragment was already checked as text above.
+      }
     }
   }
-  return (text: string) => {
-    for (const secret of secrets) if (text.includes(secret)) return hidden;
+  return (text: string, streaming = false) => {
+    for (const secret of secrets) {
+      if (text.includes(secret)) return hidden;
+      // An unfinished stream can end halfway through a private input.
+      if (streaming) {
+        for (let n = Math.min(text.length, secret.length - 1); n > 0; n--) {
+          if (text.endsWith(secret.slice(0, n))) return hidden;
+        }
+      }
+    }
     return safeText(text);
   };
 }

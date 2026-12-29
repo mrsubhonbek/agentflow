@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { approvalFor, executeWorkflow, type StepResult, type Task } from '../src';
+import { approvalFor, approvalMask, executeWorkflow, type StepResult, type Task } from '../src';
 import { chain, edge, fork, node } from './graphs';
 
 const waiting = {
@@ -51,6 +51,37 @@ test('masks private values already interpolated by an earlier Demo task', async 
   if (gate.status !== 'waiting') throw new Error('Expected waiting');
   expect(gate.request).toContain('not-for-display');
   expect(JSON.stringify(approvalFor('run', graph, gate))).not.toContain('not-for-display');
+});
+
+test('embedded JSON in trigger and context arrays protects raw, escaped and partially streamed values', () => {
+  const secret = 'fixture-"quoted"\\line\nend';
+  const metadata = JSON.stringify([{ password: secret, title: 'Release notes' }]);
+  const input = JSON.stringify({ metadata });
+  const text = JSON.stringify([JSON.stringify({ records: [JSON.stringify({ api_key: 'context-only' })] })]);
+  const graph = chain(node('profile', 'context', { text }));
+  graph.nodes[0].data.config.input = input;
+  const mask = approvalMask(graph);
+  const escaped = (value: string) => JSON.stringify(value).slice(1, -1);
+  for (const value of [secret, escaped(secret), escaped(escaped(secret)), 'context-only']) {
+    expect(mask(`Echo ${value}`)).toBe('[redacted]');
+    expect(mask(`Echo ${value.slice(0, -1)}`, true)).toBe('[redacted]');
+  }
+  for (const value of [input, text, `Summary: ${input}`]) expect(mask(value)).toBe('[redacted]');
+  expect(mask('Release notes')).toBe('Release notes');
+  const safe = JSON.stringify({ metadata: JSON.stringify([{ title: 'Release notes' }]) });
+  expect(mask(safe)).toBe(safe);
+});
+
+test('embedded JSON stops at ordinary scalars and malformed text without skipping deep siblings', () => {
+  const graph = chain(node('clientSecret', 'context', { text: '1.2e4' }));
+  const record = JSON.stringify({ clientSecret: 'deep-value' });
+  const data = JSON.stringify(['', 'null', 'true', '42', '"label"', '{not JSON', '{"password":"truncated"', JSON.stringify(record)]);
+  graph.nodes[0].data.config.input = '['.repeat(900) + data + ']'.repeat(900);
+  const mask = approvalMask(graph);
+  expect(mask('Echo 12000')).toBe('[redacted]');
+  expect(mask('Echo deep-value')).toBe('[redacted]');
+  expect(mask('Echo ' + JSON.stringify('{"password":"truncated"'))).toBe('[redacted]');
+  expect(mask('label 42 true null {not JSON')).toBe('label 42 true null {not JSON');
 });
 
 test('a stale decision cannot authorize changed action parameters; identical delivery reuses durable results', async () => {

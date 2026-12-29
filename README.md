@@ -1,8 +1,8 @@
-# AgentFlow
+# AgentFlow 2.0
 
-Build visual AI workflows on your machine, watch branches run in parallel,
-and decide what can happen next. AgentFlow saves each run as a snapshot so
-you can inspect the inputs, decisions and results even after the graph changes.
+Build visual AI workflows on your machine, watch branches run in parallel
+and review actions before they happen. Start with a template or replay a
+recorded run. The default **Demo** works without API keys or paid services.
 
 ![AgentFlow editor running a release workflow, pausing for review and showing the approved result](docs/release-brief.gif)
 
@@ -16,20 +16,17 @@ You need Docker with a recent Docker Compose plugin and internet access for
 the first build (images and npm dependencies). From the repository root:
 
 ```sh
-docker compose up --build -d --wait
+docker compose up --build -d --wait --wait-timeout 90
 ```
 
-Open [AgentFlow](http://127.0.0.1:43180). No Node installation, provider
-account, API key or MCP server is needed. The default worker runs on an
-internal network. Demo makes no external runtime calls and incurs no charges.
+Open [AgentFlow](http://127.0.0.1:43180). No host Node installation, provider
+account or MCP server is needed. The default worker runs on an internal
+network. Demo makes no external runtime calls and incurs no charges.
 
-- **Explore a run:** on **Dashboard**, choose **View executions → Demo examples**.
-  Filter by **Waiting**, open a run and choose **Review requests →**. Check
-  **Demo · Simulation only**, inspect the action, then **Approve** or **Reject**.
-  Follow the **Run** link for the result. Find the decision again under
-  **Approvals → Demo examples**.
-- **Start from a graph:** open **Workflows → Release brief · Demo** and press
-  **Run**. The [walkthrough](#demo-walkthrough) explains each branch.
+- **Explore without saving anything:** try steps 1–3 of the [offline tour](#offline-tour).
+- **Run the graph in the animation:** open **Workflows → Release brief · Demo**
+  and press **Run**. Follow the [Demo walkthrough](#demo-walkthrough) to
+  approve, reject or skip the simulated post.
 
 Stop with `docker compose down` (without `-v`). Start again with the same
 command as above to keep your data and credentials.
@@ -38,7 +35,49 @@ command as above to keep your data and credentials.
 > Anyone who can reach the API can read data and make approval decisions.
 > Keep it on loopback. Do not expose it through a public port or reverse proxy.
 
-## Built-in Demo and existing workspaces
+## Offline tour
+
+1. **Explore activity.** On **Dashboard**, start with **Demo examples**.
+   Pick a day in **Run activity** and an hour in **Hourly heatmap**. The charts
+   cover the last 30 days in UTC; pending approvals count across all dates.
+   Compare **Top agents** and **Provider costs**, then follow **Usage & Costs**
+   for the full history in the selected scope.
+2. **Replay a run.** In **Executions → Demo examples**, filter by **Completed**,
+   open a run and choose **Replay**. Press **Play**, change speed, drag the
+   timeline or step between events. Use **Inspect node** to see recorded inputs,
+   streamed text and outputs as they become available. Replay reads the
+   original snapshot, even after edits. It never runs a tool, calls a model,
+   grants approval or changes history.
+3. **Try a conversation.** In **Playground**, select **Orion**, choose
+   **Demo Gemini**, adjust **Demo temperature** and send `[25,50,75]`. Ask
+   `What was the mean?` to see context at work. Responses stream locally;
+   token counts are simulated. Try **Cancel** or **Reset chat**. Context covers
+   the last ten turns. Switching agent or model starts a new chat. Messages
+   stay on the page, with no tool calls, saved runs or charges.
+4. **Make a copy.** In **Templates**, search the 16 templates or filter by
+   **Development**. Open **Pull Request Summary** for a read-only preview.
+   **Use template** saves an independent workflow and opens the editor.
+   Select the trigger, edit **Sample input** in **Inspector**, then **Save**
+   and **Run**. The template is unchanged. Return to **Workflows** to find
+   the copy in **My workflows** and to **Executions → My runs** for its result.
+5. **Follow a decision.** In **Executions → Demo examples**, filter by
+   **Waiting**, open a run and choose **Review requests →**. Check
+   **Demo · Simulation only**. To change the example, inspect it and **Approve**
+   or **Reject**. Follow the **Run** link for the result. If no examples are
+   waiting, use [Release brief](#demo-walkthrough) to create your own request.
+6. **Check notifications.** Open the bell to follow an approval request or
+   jump to a resumed, completed or failed run. Provider connection failures
+   also appear here. **Mark as read** and **Mark all as read** save read
+   status in this browser when local storage is available. Preloaded Demo
+   notifications start as read. Reading a notice does not approve anything.
+7. **Use the command palette.** Tap the search icon or press **Ctrl+K** outside
+   form fields and dialogs. Search for `templates`, `create` or `run`. Use
+   ↑/↓ and Enter to choose, Esc to close. Run commands list the four newest
+   workflows. Check the ID before confirming: only the saved
+   graph runs, always in Demo. Save editor changes first. Playground and Replay
+   omit the bell and recent runs; navigation commands still work.
+
+## What gets saved
 
 **Workflows** includes six editable local graphs: Release brief, Market
 research, Support triage, Document review, Revenue report and Team planning.
@@ -52,19 +91,32 @@ query or message never accesses a real service. Built-ins take no keys,
 connections or rates. A workflow with a built-in binding cannot run live.
 Switch to **My workspace** to manage your own configurations.
 
-The initial **Demo examples** history contains 180 runs across 30 days,
-including failures and six waiting for review. These are stored snapshots,
-not a rolling feed. Decisions update the examples. **Rerun snapshot** creates
-a separate Demo run under **My runs** and requires a new decision at review.
-Use **My runs** in Executions or Approvals for your own activity.
+| Executions & Approvals | Dashboard & Usage | What it contains |
+| --- | --- | --- |
+| **Demo examples** | **Demo examples** | 180 initial simulations across 30 days, including failures and six pending reviews. Decisions update these snapshots. They are not a rolling feed. |
+| **My runs** · Demo | **My Demo** | Your simulated runs, including reruns of examples. Tokens and costs are synthetic. |
+| **My runs** · Live | **Live** | Runs launched with live consent. External actions and charges are possible. |
 
-**Upgrading from AF-10:** keep the same Compose project name and both the
-`data` and `credentials` volumes. Back them up together before upgrading,
-then run the Quick Start command with the new code. Startup adds missing
-graphs and examples by ID. It preserves edits to Release brief, same-name
-user records, runs, decisions, configurations, keys and rates. Examples
-use built-in snapshots, not your edited graphs. Restarting does not duplicate
-the history or reset decisions, even if no requests are left pending.
+Unlike Replay, **Rerun snapshot** starts a new execution from the saved graph
+and settings. Decisions do not carry over. A Live rerun requires fresh consent
+and can repeat real effects. See [live integrations](#optional-live-integrations)
+and [cost accounting](#usage--costs) before enabling it.
+
+### Upgrade from AF-10
+
+1. From the old installation, run `docker compose down` **without `-v`**.
+   Back up the `data` and `credentials` volumes together. The latter holds
+   the database password and the key needed to decrypt saved provider keys.
+2. Use the new code with the **same Compose project name** and both original
+   volumes. If the directory name changes, set `COMPOSE_PROJECT_NAME` to
+   the old project name. Run the [Quick Start](#quick-start) command. A new
+   project name creates separate volumes rather than migrating your data.
+3. Check **My workflows**, **My runs**, **Approvals**, **My workspace** in the
+   catalogs and the rates in **Settings**. Startup adds missing Demo graphs
+   and examples by ID, preserving edited graphs, same-name user records,
+   configurations, keys, rates, history and decisions. Examples use built-in
+   snapshots, not your edited graphs. Restarting does not duplicate examples
+   or reset reviews, even after all pending requests have been decided.
 
 ## Demo walkthrough
 
@@ -230,8 +282,9 @@ not reprice completed or waiting runs.
 ## Development and checks
 
 Use Node.js 22.14+ on the 22.x line and npm 10. The [CI workflow](.github/workflows/ci.yml)
-runs the following checks. Use a **disposable** Compose project and a free
-port: the browser tests create workflows, runs and decisions. They require
+runs the following checks. In a separate shell, use a **new, disposable**
+Compose project and a free port. Browser tests create workflows, runs
+and decisions. They require
 fresh volumes with the original graphs and undecided example requests.
 Do not point them at your regular workspace.
 
@@ -242,7 +295,7 @@ npm run lint
 npm run build
 npm test
 npx playwright install chromium
-export COMPOSE_PROJECT_NAME=agentflow-check AGENTFLOW_PORT=43181
+export COMPOSE_PROJECT_NAME=agentflow-check-$$ AGENTFLOW_PORT=43181
 docker compose up --build -d --wait --wait-timeout 90
 npm run smoke
 npm run e2e
@@ -255,9 +308,9 @@ and credentials**. Use it only for the disposable stack, even after a failure.
 
 Vitest checks the engine and application logic with test doubles. Smoke checks
 the built web bundle, API, database, Redis, worker, Demo catalog and history
-separation. Playwright exercises
-the real local Demo stack in desktop and touch-enabled mobile Chromium
-viewports. It creates and saves a parallel graph, checks streaming and merged
-results, then approves Release brief and rejects a fresh rerun. It also checks
-the Live guard, catalog, example decisions, reruns and cost views. These tests do
-not verify external credentials, live provider behavior or real MCP effects.
+separation. Playwright exercises the local Demo stack in desktop and touch
+Chromium, including a narrow 320 px viewport. It checks parallel execution,
+streaming, approvals, reruns, the Live guard, catalogs, dashboard and costs,
+template copies, local chat, read-only replay, notifications, commands,
+unsaved edits, focus and recovery after errors. These tests do not verify
+external credentials, live provider behavior or real MCP effects.

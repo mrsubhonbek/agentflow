@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { executeWorkflow } from '@agentflow/engine';
-import { demoCatalog, parseGraph, providers, type BlockType, type WorkflowGraph } from '@agentflow/shared';
+import { demoCatalog, hasDemoBindings, parseGraph, providers, type BlockType, type WorkflowGraph } from '@agentflow/shared';
 import type { Connections } from '../src/connections';
 import { Models } from '../src/models';
 import { ExecutionStore } from '../src/execution.store';
@@ -127,6 +127,40 @@ test('model IDs cannot cross categories; unknown tools do not fall back to free 
   expect(query).not.toHaveBeenCalled();
 });
 
+test('AF10 tool descriptions are not bindings, even alongside a bound Demo model', async () => {
+  const { models } = setup();
+  const legacy = graph('mcp', { tool: 'demo: post update' });
+  expect(hasDemoBindings(legacy)).toBe(false);
+  expect(await models.snapshot(legacy, false)).toBeNull();
+  expect((await executeWorkflow(legacy)).steps[2]).toMatchObject({ output: '[Demo: simulated MCP Tool] demo: post update' });
+  const mixed = structuredClone(demoGraph);
+  mixed.nodes.find(n => n.id === 'post')!.data.config.tool = 'demo: post update';
+  mixed.nodes.find(n => n.id === 'check')!.data.config.providerId = 'demo:provider:openai';
+  const plan = await models.snapshot(mixed, false);
+  expect(plan?.bindings.check.providerId).toBe('demo:provider:openai');
+  expect(plan?.demoTools).toBeUndefined();
+  await expect(models.snapshot(legacy, true)).rejects.toMatchObject({ status: 400 });
+});
+
+test('the arguments field selects a structured tool even when invalid; never fall back to a description', async () => {
+  const { models } = setup();
+  const tool = 'demo:tool:web-search';
+  for (const config of [{ tool, arguments: '' }, { tool: 'demo: post update', arguments: '{}' }]) {
+    const saved = graph('mcp', config);
+    expect(hasDemoBindings(saved)).toBe(true);
+    await expect(models.snapshot(saved, false)).rejects.toMatchObject({ status: 400 });
+    await expect(models.snapshot(saved, true)).rejects.toThrow('Demo bindings cannot run live.');
+  }
+  for (const args of ['{"query":"Atlas"}', 'not JSON', '{}']) {
+    const saved = graph('mcp', { tool, arguments: args });
+    const plan = await models.snapshot(saved, false);
+    expect(plan?.demoTools?.n1.id).toBe(tool);
+    const run = await executeWorkflow(saved, { models: plan! });
+    expect(run.status).toBe(args.includes('Atlas') ? 'completed' : 'failed');
+    await expect(models.snapshot(saved, true)).rejects.toThrow('Demo bindings cannot run live.');
+  }
+});
+
 test('a provider-only Demo summary cannot expose private input in the trace', async () => {
   const { query, api, models } = setup();
   const g = graph('llm', { providerId: 'demo:provider:openai', prompt: 'Summarize' });
@@ -137,4 +171,19 @@ test('a provider-only Demo summary cannot expose private input in the trace', as
     graph: g, events: run.steps.map(result => ({ nodeId: result.nodeId, result })),
   }] });
   expect(JSON.stringify(await api.detail('run'))).not.toContain('private-value');
+});
+
+test('an unbound LLM cannot expose an interpolated trigger secret in the graph or checkpoints', async () => {
+  const { query, api } = setup();
+  const g = graph('llm', { prompt: 'Echo {{input.clientSecret}}' });
+  g.nodes[0].data.config.input = '{"clientSecret":"synthetic-private"}';
+  const run = await executeWorkflow(g);
+  expect(run.steps[2]).toMatchObject({ output: expect.stringContaining('synthetic-private') });
+  const row = { graph: g, events: run.steps.map(result => ({ nodeId: result.nodeId, status: result.status, result })) };
+  const saved = structuredClone(row);
+  query.mockResolvedValueOnce({ rows: [row] });
+  const detail = await api.detail('run');
+  expect(JSON.stringify(detail)).not.toContain('synthetic-private');
+  expect(detail.events.map(e => 'result' in e && e.result)).toEqual([null, null, null]);
+  expect(row).toEqual(saved);
 });

@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { allowedTools, endpoint, runtimePolicy, sealKey } from '@agentflow/engine';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  containsCredential, demoCatalog, hasDemoBindings, isDemoId, providers, type Agent, type Catalog, type ModelBinding, type ModelPlan,
-  type McpTool, type Provider, type ProviderKind, type WorkflowGraph,
+  containsCredential, demoCatalog, hasDemoBindings, isDemoId, isDemoToolBinding, providers, type Agent, type Catalog,
+  type ModelBinding, type ModelPlan, type McpTool, type Provider, type ProviderKind, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
 
@@ -181,7 +181,7 @@ export class Models {
     const demoTools: NonNullable<ModelPlan['demoTools']> = Object.create(null);
     const connected = live && tasks.some(n => n.type !== 'llm') ? await this.tools() : [];
     for (const { id, type, data: { config } } of tasks) {
-      if (type === 'mcp' && isDemoId(config.tool)) {
+      if (type === 'mcp' && isDemoToolBinding(config)) {
         const tool = demoCatalog.tools.find(t => t.id === config.tool);
         if (!tool || !config.arguments) throw new BadRequestException('Select a Demo tool and supply arguments.');
         demoTools[id] = structuredClone(tool);
