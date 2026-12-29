@@ -88,6 +88,49 @@ test.each(['http', 'truncated', 'malformed', 'echo', 'stream error'])('fails clo
   if (mode === 'echo') expect(emit).not.toHaveBeenCalled();
 });
 
+test.each([
+  ['refused', true], ['dns', true], ['timeout', true], ['reset while reading', true],
+  ['unauthorized', false], ['rate limit', false], ['server', false], ['malformed', false],
+  ['incomplete', false], ['redirect', false], ['unsafe', false], ['persistence', false], ['stale', false],
+] as const)('only transport errors mark the safe failed checkpoint: %s', async (mode, connection) => {
+  vi.stubEnv('AGENTFLOW_LIVE', '1');
+  vi.stubEnv('AGENTFLOW_OLLAMA_ORIGIN', 'http://127.0.0.1:11434');
+  const model = binding('ollama');
+  const refused = new TypeError(secret, { cause: { code: 'ECONNREFUSED' } });
+  const send = vi.fn(async () => {
+    if (mode === 'refused') throw refused;
+    if (mode === 'dns') throw new TypeError(secret, { cause: { code: 'ENOTFOUND' } });
+    if (mode === 'timeout') throw new DOMException(secret, 'TimeoutError');
+    if (mode === 'reset while reading') {
+      return new Response(new ReadableStream({ start(controller) {
+        controller.error(new TypeError(secret, { cause: { code: 'ECONNRESET' } }));
+      } }));
+    }
+    if (mode === 'redirect') throw new TypeError('ECONNREFUSED');
+    if (mode === 'unauthorized') return new Response(secret, { status: 401 });
+    if (mode === 'rate limit') return new Response(secret, { status: 429 });
+    if (mode === 'server') return new Response(secret, { status: 503 });
+    if (mode === 'malformed') return new Response(secret);
+    if (mode === 'incomplete') return new Response('{"message":{"content":"partial"}}\n');
+    if (mode === 'unsafe') return new Response('{"message":{"content":"token=private"},"done":true}\n');
+    return new Response(responses.ollama);
+  });
+  vi.stubGlobal('fetch', send);
+  if (mode === 'stale') model.endpoint = 'http://127.0.0.1:9999';
+  const run = await executeWorkflow(chain(task.node), {
+    models: { live: true, bindings: { write: model } },
+    executeTask: value => streamModel(model, value, '', async () => { if (mode === 'persistence') throw refused; }),
+  });
+  expect(send).toHaveBeenCalledTimes(mode === 'stale' ? 0 : 1);
+  expect(run.status).toBe('failed');
+  const failed = run.steps[1];
+  if (failed.status !== 'failed') throw new Error('Expected model failure');
+  expect(failed.code).toBe(connection ? 'provider_connection_failed' : undefined);
+  expect(failed.message).toBe('Model request failed or was interrupted. Check the provider before retrying.');
+  expect(JSON.stringify(failed)).not.toMatch(/ECONNREFUSED|private|synthetic-only|127\.0\.0\.1/);
+  expect(run.steps[2].status).toBe('blocked');
+});
+
 test('approval binds the saved mode, model and system instructions; live never falls back to Demo', async () => {
   const graph = chain(node('gate', 'approval'), task.node);
   const plan = { live: true, bindings: { write: binding('openai') } };

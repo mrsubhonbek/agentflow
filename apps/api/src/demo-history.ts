@@ -160,8 +160,8 @@ const insert = `
     SELECT id, "workflowId", name, graph, models, "createdAt", status, json_array_length(events), true
     FROM batch ON CONFLICT (id) DO NOTHING RETURNING id
   )
-  INSERT INTO execution_events(execution_id, seq, at, node_id, status, result, message, approval)
-  SELECT b.id, e.seq, e.at, e."nodeId", e.status, e.result, e.message, e.approval
+  INSERT INTO execution_events(execution_id, seq, at, node_id, status, result, message, approval, seeded)
+  SELECT b.id, e.seq, e.at, e."nodeId", e.status, e.result, e.message, e.approval, true
   FROM batch b JOIN added USING (id)
   CROSS JOIN LATERAL json_to_recordset(b.events) AS e(
     seq integer, at timestamptz, "nodeId" text, status text, result json, message text, approval json)`;

@@ -45,6 +45,12 @@ export class ExecutionsController {
     return this.store.list(examples === 'true');
   }
 
+  @Get('notifications')
+  @Header('Cache-Control', 'no-store')
+  notifications() {
+    return this.store.notifications();
+  }
+
   @Get('dashboard')
   @Header('Cache-Control', 'no-store')
   dashboard(@Query('scope') scope: string = 'examples') {

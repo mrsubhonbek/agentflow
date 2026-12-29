@@ -27,6 +27,28 @@ export function modelPrompt({ node, input, context }: Task) {
 }
 
 type Emit = (text: string) => Promise<void>;
+
+export class ProviderConnectionError extends Error {
+  constructor() { super('Model request failed.'); }
+}
+
+// Classify only failures of the network operations themselves. A generic
+// TypeError could also be a redirect refusal or an invalid request.
+const transportCodes = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+  'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+]);
+
+function transportFailure(error: unknown): never {
+  const cause = error instanceof Error && error.cause ? error.cause : error;
+  if ((error instanceof Error && error.name === 'TimeoutError') ||
+      (typeof cause === 'object' && cause && 'code' in cause && typeof cause.code === 'string' && transportCodes.has(cause.code))) {
+    throw new ProviderConnectionError();
+  }
+  throw error;
+}
+
 type Frame = {
   error?: unknown; type?: string; delta?: { type?: string; text?: string };
   choices?: { delta?: { content?: string }; finish_reason?: string }[];
@@ -41,7 +63,7 @@ export async function* records(body: ReadableStream<Uint8Array>, format: 'sse' |
   let size = 0;
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(transportFailure);
       size += value?.length ?? 0;
       if (size > 4_000_000) throw new Error('Response too large.');
       buffer += decoder.decode(value, { stream: !done });
@@ -162,10 +184,11 @@ export async function streamModel(binding: ModelBinding, task: Task, secret: str
     }
     const response = await fetch(target, {
       method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(60000),
-    });
+    }).catch(transportFailure);
     return await consume(response, binding, secret, emit, report);
-  } catch {
+  } catch (error) {
     // Never propagate provider bodies, request details or parser diagnostics.
-    throw new Error('Model request failed.');
+    if (error instanceof ProviderConnectionError) throw error;
   }
+  throw new Error('Model request failed.');
 }

@@ -4,6 +4,7 @@ import {
 import { approvalMask, runtimePolicy, validateWorkflow } from '@agentflow/engine';
 import {
   hasDemoBindings, historyRun, isDemoId, type DashboardEvent, type DashboardScope, type Execution, type ExecutionDetail, type ExecutionEvent,
+  type ExecutionNotification,
   type HistoryFacts, type HistoryRun, type ModelPlan, type WorkflowGraph,
 } from '@agentflow/shared';
 import { Connections } from './connections';
@@ -38,6 +39,10 @@ export const executionSchema = `
   );
   ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS approval json;
   ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS usage jsonb;
+  -- NULL identifies rows already present on upgrade. Later events on the
+  -- very same examples (including real approval decisions) are not seeds.
+  ALTER TABLE execution_events ADD COLUMN IF NOT EXISTS seeded boolean;
+  ALTER TABLE execution_events ALTER COLUMN seeded SET DEFAULT false;
   CREATE UNIQUE INDEX IF NOT EXISTS execution_usage ON execution_events(execution_id, node_id)
     WHERE status='usage';
   -- AF-05 treated waiting/blocked as final. Preserve those events, but allow
@@ -58,6 +63,10 @@ const events = `SELECT seq, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI
 type Snapshot = { workflowId: string; name: string; graph: WorkflowGraph; matches: boolean; models: ModelPlan | null };
 type HistoryRow = Omit<Execution, 'createdAt'> & { createdAt: Date | string; lastEventAt: Date | string } &
   Pick<HistoryFacts, 'phases' | 'attempts'>;
+type NotificationRow = {
+  executionId: string; seq: number; at: Date; status: ExecutionEvent['status'];
+  example: boolean; live: boolean; historical: boolean; node: boolean; connectionFailed: boolean;
+};
 
 function projectHistory({ phases, attempts, lastEventAt, createdAt, ...run }: HistoryRow) {
   return historyRun({ ...run, createdAt: new Date(createdAt).toISOString() },
@@ -186,6 +195,43 @@ export class ExecutionStore {
           ORDER BY e.at DESC, e.execution_id DESC, e.seq DESC LIMIT 10) AS events
       FROM scoped`, [scope === 'examples', scope === 'live', period.from, period.toExclusive]);
     return dashboardSummary(scope, period, snapshot.history.map(projectHistory), snapshot, snapshot.events);
+  }
+
+  async notifications(): Promise<ExecutionNotification[]> {
+    // Read only transition metadata. Neither event text nor model/approval
+    // payloads nor workflow names belong in the notification feed.
+    const rows = await this.query<NotificationRow>(`
+      SELECT x.id AS "executionId", e.seq, e.at, e.status, x.example,
+        coalesce((x.models->>'live')::boolean,false) AS live,
+        x.example AND coalesce(e.seeded,true) AS historical, e.node_id IS NOT NULL AS node,
+        e.status='failed' AND e.result->>'code'='provider_connection_failed' AS "connectionFailed"
+      FROM execution_events e JOIN executions x ON x.id=e.execution_id
+      WHERE (e.node_id IS NULL AND e.status IN ('completed','failed','running'))
+         OR (e.node_id IS NOT NULL AND e.status IN ('waiting','approved','failed'))
+      ORDER BY e.execution_id, e.seq`);
+    const notifications: ExecutionNotification[] = [];
+    const approved = new Set<string>();
+    for (const { executionId, seq, at, status, example, live, historical, node, connectionFailed } of rows) {
+      let type: ExecutionNotification['type'];
+      if (node) {
+        if (status === 'approved') {
+          approved.add(executionId);
+          continue;
+        }
+        if (status === 'waiting') type = 'approval_required';
+        else if (status === 'failed' && live && !example && connectionFailed) type = 'provider_connection_failed';
+        else continue;
+      } else if (status === 'completed' || status === 'failed') type = status;
+      // Rejection also requeues a run to close blocked nodes. It is not
+      // a resumption, and neither is a decision before the worker starts.
+      else if (status === 'running' && approved.delete(executionId)) type = 'resumed';
+      else continue;
+      notifications.push({
+        id: `${executionId}:${seq}`, executionId, seq, at: at.toISOString(), type,
+        source: example ? 'examples' : live ? 'live' : 'demo', historical,
+      });
+    }
+    return notifications.sort((a, b) => b.at.localeCompare(a.at) || a.executionId.localeCompare(b.executionId) || b.seq - a.seq);
   }
 
   async detail(id: string) {

@@ -3,6 +3,7 @@ import { approvalFor, approvalMask } from './approval';
 import { actionTools, blockCall, checkedTool, nodeTools, toolParameters } from './mcp';
 import { simulateTool } from './demo';
 import { render } from './condition';
+import { ProviderConnectionError } from './providers';
 import type { RunContext, RunOptions, RunResult, StepResult, Task, Value } from './types';
 import { prepareWorkflow, WorkflowValidationError, type Step } from './validation';
 
@@ -61,14 +62,14 @@ async function runStep(step: Step, parents: StepResult[], initial: RunContext, o
       throw new Error('Missing live executor.');
     }
     return await perform(step, active, initial, options);
-  } catch {
-    if (options.models?.live && (type === 'mcp' || nodeTools(options.models, nodeId).length)) {
-      return { nodeId, status: 'failed', message: 'Tool or agent failed. Check permissions, arguments and outcome before retrying.' };
-    }
+  } catch (error) {
     const model = options.models?.live && (type === 'agent' || type === 'llm');
-    return { nodeId, status: 'failed', message: model
-      ? 'Model request failed or was interrupted. Check the provider before retrying.'
-      : 'Block execution failed.' };
+    const tool = options.models?.live && (type === 'mcp' || nodeTools(options.models, nodeId).length);
+    const message = tool ? 'Tool or agent failed. Check permissions, arguments and outcome before retrying.'
+      : model ? 'Model request failed or was interrupted. Check the provider before retrying.' : 'Block execution failed.';
+    const failure: StepResult = { nodeId, status: 'failed', message };
+    if (model && error instanceof ProviderConnectionError) failure.code = 'provider_connection_failed';
+    return failure;
   }
 }
 

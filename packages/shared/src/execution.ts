@@ -29,7 +29,7 @@ export type StepResult = { nodeId: string } & (
   | { status: 'completed'; output: Value; context: RunContext; branch?: 'true' | 'false' }
   | { status: 'skipped' | 'blocked' }
   | { status: 'waiting'; request: string; input: Value; context: RunContext; call?: ToolCall }
-  | { status: 'failed'; message: string }
+  | { status: 'failed'; message: string; code?: 'provider_connection_failed' }
 );
 
 export type ExecutionStatus = 'queued' | 'running' | 'completed' | 'failed' | 'waiting';
@@ -52,6 +52,15 @@ export type Execution = {
   example?: boolean;
 };
 export type ExecutionDetail = Execution & { graph: WorkflowGraph; events: ExecutionEvent[]; models?: ModelPlan | null };
+export type ExecutionNotification = {
+  id: string;
+  executionId: string;
+  seq: number;
+  at: string;
+  type: 'completed' | 'failed' | 'approval_required' | 'resumed' | 'provider_connection_failed';
+  source: 'examples' | 'demo' | 'live';
+  historical: boolean;
+};
 export type HistoryRun = Execution & {
   usage: UsageStep[];
   lastEventAt: string;
