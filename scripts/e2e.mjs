@@ -40,6 +40,34 @@ async function exercise(page, mobile) {
   const status = (scope, value) => page.locator(`${scope} .run-status[data-status="${value}"]`).waitFor();
   const row = id => page.locator(`.run-row[href="#executions/${id}"]`);
   const trace = label => page.locator('.trace-step').filter({ hasText: label });
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const field = palette.getByRole('combobox', { name: 'Search commands' });
+  const opener = page.getByRole('button', { name: 'Command palette', exact: true });
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  async function commands(query = '') {
+    if (mobile) await opener.tap();
+    else await page.keyboard.press('Control+k');
+    await field.waitFor();
+    assert.ok(await focused(field));
+    assert.equal(await field.inputValue(), '');
+    await field.fill(query);
+  }
+  async function closePalette() {
+    if (mobile) await button('Close command palette');
+    else await page.keyboard.press('Escape');
+    await palette.waitFor({ state: 'detached' });
+  }
+  async function localCommands() {
+    await commands();
+    assert.equal(await palette.getByRole('option').count(), 5);
+    await closePalette();
+  }
+  async function selectCommand(query) {
+    await commands(query);
+    await palette.getByRole('option').waitFor();
+    if (mobile) await palette.getByRole('option').tap();
+    else await field.press('Enter');
+  }
 
   await page.goto(`${origin}/#workflows`);
   const name = `Parallel notes ${randomUUID().slice(0, 8)}`;
@@ -311,6 +339,7 @@ async function exercise(page, mobile) {
   page.on('request', request => chatRequests.push(request.url()));
   await nav('Playground');
   await page.getByRole('heading', { name: 'Agent Playground' }).waitFor();
+  await localCommands();
   const agent = page.getByRole('combobox', { name: 'Agent' });
   const model = page.getByRole('combobox', { name: 'Demo model' });
   assert.equal(await agent.locator('option').count(), 12);
@@ -393,6 +422,7 @@ async function exercise(page, mobile) {
   }
   const seek = event => timeline.fill(String(Date.parse(event.at) - Date.parse(approved.createdAt)));
   await replay(approved);
+  await localCommands();
   await button('0.5x');
   await button('Play');
   await status('.replay-player', 'running');
@@ -530,6 +560,92 @@ async function exercise(page, mobile) {
   assert.deepEqual((await api(graphPath)).graph, graph);
   assert.deepEqual(errors, []);
   console.log('PASS notification polling, duplicate provider event and editor draft guard');
+
+  const writes = [];
+  page.on('request', request => {
+    if (request.method() !== 'GET') writes.push(new URL(request.url()).pathname);
+  });
+  await input.press('Control+k');
+  assert.equal(await palette.count(), 0);
+  await press(opener);
+  await field.fill(created.id);
+  await palette.getByRole('option').waitFor();
+  await field.press('Enter');
+  await palette.getByText('Save your workflow changes before running in Demo.').waitFor();
+  await closePalette();
+  assert.ok(await focused(opener));
+  page.once('dialog', dialog => dialog.dismiss());
+  await selectCommand('templates');
+  await page.waitForURL(editorUrl);
+  assert.equal(await input.inputValue(), 'Unsaved draft');
+  assert.deepEqual((await api(graphPath)).graph, graph);
+  page.once('dialog', dialog => dialog.accept());
+  await selectCommand('templates');
+  await search.waitFor();
+  await selectCommand('  EXECU  open ');
+  await row(savedRun.id).waitFor();
+  await selectCommand('settings');
+  await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  console.log('PASS palette input exclusion, dirty run guard, discard cancellation and navigation');
+
+  let unavailable = true;
+  await page.route(`${origin}/api/workflows`, route => unavailable ? route.abort() : route.continue());
+  await commands('no such command');
+  await palette.getByRole('alert').waitFor();
+  await field.press('Enter');
+  unavailable = false;
+  await button('Retry');
+  await palette.getByRole('alert').waitFor({ state: 'detached' });
+  await palette.getByText('No matching commands.').waitFor();
+  await field.fill('create');
+  await field.press('ArrowUp');
+  const selected = palette.locator('[aria-selected=true]');
+  assert.match(await selected.innerText(), /Create agent/);
+  await field.press('ArrowDown');
+  assert.match(await selected.innerText(), /Create workflow/);
+  await field.press('Enter');
+  await page.getByLabel('Workflow name').fill('Do not save');
+  await page.getByRole('button', { name: 'Cancel' }).press('Control+k');
+  assert.equal(await palette.count(), 0);
+  await button('Cancel');
+  await selectCommand('agent create');
+  await page.getByText('Configure a provider and model first.').waitFor();
+  assert.deepEqual(writes, []);
+  await selectCommand('create workflow');
+  await page.getByLabel('Workflow name').fill(original.name);
+  await button('Create workflow');
+  await page.waitForURL(`${origin}/#workflows`);
+  const recent = (await list()).slice(0, 4).filter(item => item.name === original.name);
+  assert.ok(recent.length >= 2);
+  await commands(`run ${original.name}`);
+  const ids = palette.locator('code');
+  await ids.nth(1).waitFor();
+  assert.deepEqual(await ids.allTextContents(), recent.map(item => item.id));
+  const chosen = palette.getByRole('option').filter({ hasText: created.id });
+  page.once('dialog', dialog => dialog.dismiss());
+  await press(chosen);
+  await palette.locator('[role=option]:enabled').first().waitFor();
+  assert.deepEqual(writes, ['/api/workflows']);
+  assert.deepEqual(await api('executions'), runs);
+  await field.fill(created.id);
+  let confirmation;
+  page.once('dialog', dialog => {
+    confirmation = dialog.message();
+    return dialog.accept();
+  });
+  const [started] = await Promise.all([
+    page.waitForResponse(r => r.url() === `${origin}/api/workflows/${created.id}/executions`),
+    mobile ? chosen.tap() : field.press('Enter'),
+  ]);
+  assert.ok(confirmation.includes(created.id) && confirmation.includes('Demo'));
+  assert.deepEqual(JSON.parse(started.request().postData()), { graph });
+  const dispatched = await started.json();
+  await status('.run-meta', 'completed');
+  assert.equal(page.url(), `${origin}/#executions/${dispatched.id}`);
+  assert.equal(dispatched.live, false);
+  assert.deepEqual(writes, ['/api/workflows', `/api/workflows/${created.id}/executions`]);
+  assert.deepEqual(errors, []);
+  console.log('PASS command search, retry, keyboard and touch, native forms, duplicate names, cancel and saved Demo launch');
 }
 
 const browser = await chromium.launch();

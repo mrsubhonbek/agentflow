@@ -16,6 +16,7 @@ import { Dashboard } from './dashboard.js';
 import { Templates } from './templates.js';
 import { Playground } from './playground-page.js';
 import { NotificationCenter } from './notification-center.js';
+import { CommandPalette } from './command-palette.js';
 import { loadWorkflows, recentWorkflows } from './workflows.js';
 
 const currentPage = () => location.hash === '#workflows/new' ? 'Workflows' : location.hash === '#agents/new' ? 'Agents' :
@@ -28,7 +29,8 @@ const currentPage = () => location.hash === '#workflows/new' ? 'Workflows' : loc
     /^#(executions(\/[\w-]+(\/replay)?)?|approvals(\/[\w-]+)?)$/.test(location.hash) ? location.hash : 'Dashboard');
 const created = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
-function Navigation({ page }: { page: string }) {
+function Navigation({ page, unsaved }: { page: string; unsaved: { readonly current: boolean } }) {
+  const localOnly = page === 'Agent Playground' || page.endsWith('/replay');
   return (
     <header>
       <div className="container bar">
@@ -67,7 +69,8 @@ function Navigation({ page }: { page: string }) {
         <div className="environment">
           <span className="workspace"><Icon name="box" />Local workspace</span>
           <span className="demo">Demo by default</span>
-          {page !== 'Agent Playground' && !page.endsWith('/replay') && <NotificationCenter />}
+          <CommandPalette key={page} unsaved={unsaved} localOnly={localOnly} />
+          {!localOnly && <NotificationCenter />}
         </div>
       </div>
     </header>
@@ -195,7 +198,7 @@ function App() {
   }, [page, dashboard, editor, executions, approvals, settings, library, usage, attempt]);
 
   if (editor) return <Editor key={page} id={page} unsaved={unsaved} />;
-  const navigation = <Navigation page={page} />;
+  const navigation = <Navigation page={page} unsaved={unsaved} />;
   if (page === 'Agent Playground') return <>{navigation}<Playground /></>;
   if (page === 'Templates') return <>{navigation}<Templates /></>;
   if (usage) return <>{navigation}<Usage key={page} initial={page === '#usage/live' ? 'live' : page === '#usage/demo' ? 'demo' : 'examples'} /></>;
