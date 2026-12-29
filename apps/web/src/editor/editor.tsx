@@ -6,6 +6,7 @@ import { useStore } from 'zustand';
 import { hasDemoBindings, isActive, parseGraph, type Workflow, type WorkflowGraph } from '@agentflow/shared';
 import { eventText, launch, stepEvents, useExecution, type LaunchError } from '../execution.js';
 import { Icon, Mark } from '../icons.js';
+import { NotificationCenter } from '../notification-center.js';
 import { useCatalog } from '../models.js';
 import { edgeOptions, nodeTypes, Palette } from './blocks.js';
 import { Inspector } from './inspector.js';
@@ -144,6 +145,7 @@ function Workspace({ workflow, unsaved }: { workflow: WorkflowDocument; unsaved:
         <span className="demo">{run?.live ? 'Live run' : 'Demo mode'}</span>
         <span className="save-state">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
         <a href="#executions" className="back" aria-label="Executions"><Icon name="history" /><span>Executions</span></a>
+        <NotificationCenter />
         <button className="secondary" disabled={saving || !dirty} onClick={save}>
           <Icon name="save" />{saving ? 'Saving…' : 'Save'}
         </button>

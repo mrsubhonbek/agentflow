@@ -277,6 +277,10 @@
   [data-drawer="blocks"] .palette, [data-drawer="inspector"] .inspector { display: block; }
   .console { padding: 12px 15px; }
 }
+@media (min-width: 681px) and (max-width: 960px) {
+  .editor .editor-bar { gap: 8px; }
+  .editor-bar .brand, .back span { display: none; }
+}
 @media (max-width: 680px) {
   .editor-bar .brand, .back span, .save-state { display: none; }
   .back { height: 40px; }
@@ -285,4 +289,10 @@
   .console .mobile-mode[data-live=true] { color: #ffcb78; }
   .editor-bar :is(.primary, .secondary) { padding-inline: 9px; font-size: 13px; gap: 5px; }
   .run-log li { grid-template-columns: 61px 70px minmax(0, 1fr); font-size: 11px; }
+}
+@media (max-width: 480px) {
+  .editor .editor-bar { padding-inline: 8px; gap: 5px; }
+  .editor-bar .notification-bell { position: absolute; top: 58px; right: 8px; }
+  .mobile-tabs { padding-right: 58px; }
+  .editor .editor-bar :is(.primary, .secondary) { padding-inline: 6px; }
 }

@@ -15,6 +15,7 @@ import { demoWorkflowIds } from './demo.js';
 import { Dashboard } from './dashboard.js';
 import { Templates } from './templates.js';
 import { Playground } from './playground-page.js';
+import { NotificationCenter } from './notification-center.js';
 
 const currentPage = () => location.hash.match(/^#workflows\/([\w-]+)$/)?.[1] ??
   (location.hash === '#workflows' ? 'Workflows' : location.hash === '#templates' ? 'Templates' :
@@ -64,6 +65,7 @@ function Navigation({ page }: { page: string }) {
         <div className="environment">
           <span className="workspace"><Icon name="box" />Local workspace</span>
           <span className="demo">Demo by default</span>
+          {page !== 'Agent Playground' && !page.endsWith('/replay') && <NotificationCenter />}
         </div>
       </div>
     </header>

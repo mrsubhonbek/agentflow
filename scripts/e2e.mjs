@@ -449,6 +449,87 @@ async function exercise(page, mobile) {
   assert.deepEqual(await api(graphPath), await edit.json());
   assert.deepEqual(errors, []);
   console.log('PASS read-only Replay, timing, parallel streams, approval, rejection, original snapshot and unchanged history');
+
+  await nav('Workflows');
+  const notifications = await api('notifications');
+  const unread = notifications.filter(item => !item.historical).length;
+  const bell = page.getByRole('button', { name: /^Notifications,/ });
+  const count = n => page.getByRole('button', { name: `Notifications, ${n} unread`, exact: true }).waitFor();
+  const center = page.getByRole('dialog', { name: 'Notifications' });
+  const show = async () => {
+    if (mobile) await bell.tap();
+    else await bell.press('Enter');
+    await center.waitFor();
+  };
+  await count(unread);
+  await show();
+  assert.ok(await center.getByRole('button', { name: 'Close notifications' }).evaluate(el => el === document.activeElement));
+  const visible = await center.locator('li').evaluateAll(rows => rows.map(item => [
+    item.dataset.kind, item.querySelector('a').hash, item.querySelector('time').dateTime, item.dataset.read,
+  ]));
+  assert.deepEqual(visible, notifications.slice(0, 25).map(item => [
+    item.type, `#${item.type === 'approval_required' ? 'approvals' : 'executions'}/${item.executionId}`,
+    item.at, String(item.historical),
+  ]));
+  await press(center.getByRole('button', { name: 'Mark as read' }).first());
+  await center.getByText(`${unread - 1} unread`, { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await center.waitFor({ state: 'detached' });
+  assert.ok(await bell.evaluate(el => el === document.activeElement));
+  await page.reload();
+  await count(unread - 1);
+  let offline = true;
+  await page.route(`${origin}/api/notifications`, route => offline ? route.abort() : route.continue());
+  await show();
+  await center.getByRole('alert').waitFor();
+  assert.equal(await center.locator('li').count(), visible.length);
+  offline = false;
+  await button('Retry');
+  await center.getByRole('alert').waitFor({ state: 'detached' });
+  await button('Mark all as read');
+  await page.reload();
+  await count(0);
+  await show();
+  await press(center.locator(`a[href="#approvals/${first}"]`).first());
+  await page.waitForURL(`${origin}/#approvals/${first}`);
+  await status('.decision', 'approved');
+  await show();
+  await press(center.locator(`a[href="#executions/${savedRun.id}"]`).first());
+  await status('.run-meta', 'completed');
+  assert.equal(page.url(), `${origin}/#executions/${savedRun.id}`);
+  assert.deepEqual(await api('notifications'), notifications);
+  assert.deepEqual(errors, []);
+  console.log('PASS notifications, keyboard and touch, read persistence, retry, approval and execution links');
+
+  // Demo CI never contacts a provider. Simulate only its safe feed entry
+  // (delivered twice) while editing our own copy, leaving the server untouched.
+  await link('Open workflow');
+  await press(page.locator('.canvas .block[data-block="trigger"]'));
+  if (mobile) await button('Inspector');
+  await input.fill('Unsaved draft');
+  await count(0);
+  await page.evaluate(id => {
+    const fetch = window.fetch.bind(window);
+    const item = { id: `${id}:999`, executionId: id, seq: 999, type: 'provider_connection_failed',
+      source: 'live', at: new Date().toISOString(), historical: false };
+    window.fetch = async (path, options) => {
+      const response = await fetch(path, options);
+      if (path !== '/api/notifications') return response;
+      return Response.json([item, item, ...await response.json()]);
+    };
+  }, second);
+  await count(1);
+  await show();
+  const providerLink = center.locator(`a[href="#executions/${second}"]`).filter({ hasText: 'Provider connection failed' });
+  assert.equal(await providerLink.count(), 1);
+  assert.match(await providerLink.innerText(), /Live · Run/);
+  page.once('dialog', dialog => dialog.dismiss());
+  await press(providerLink);
+  await page.waitForURL(editorUrl);
+  assert.equal(await input.inputValue(), 'Unsaved draft');
+  assert.deepEqual((await api(graphPath)).graph, graph);
+  assert.deepEqual(errors, []);
+  console.log('PASS notification polling, duplicate provider event and editor draft guard');
 }
 
 const browser = await chromium.launch();
