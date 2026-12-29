@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { providers, summarize, summarizeDemo, summarizeHistory, type HistoryRun, type Provider, type UsageStep } from '@agentflow/shared';
 import { duration, More, shortId, useHistory } from './history.js';
 import { Icon } from './icons.js';
@@ -108,6 +108,7 @@ function Metrics({ items, scope }: { items: HistoryRun[]; scope: Scope }) {
 export function Usage({ initial = 'examples' }: { initial?: Scope }) {
   const { examples, user } = useHistory();
   const [scope, setScope] = useState<Scope>(initial);
+  const activeScope = useRef<HTMLButtonElement>(null);
   const [limit, setLimit] = useState(15);
   const source = scope === 'examples' ? examples : user;
   const items = source.items?.filter(r => scope === 'examples' || Boolean(r.live) === (scope === 'live'));
@@ -116,12 +117,16 @@ export function Usage({ initial = 'examples' }: { initial?: Scope }) {
     <div className="scope-bar">
       <div className="switcher">
         {(['examples','demo','live'] as const).map(key =>
-          <button key={key} aria-pressed={scope === key} onClick={() => { setScope(key); setLimit(15); }}>
+          <button key={key} ref={scope === key ? activeScope : undefined} aria-pressed={scope === key}
+            onClick={() => { setScope(key); setLimit(15); }}>
             {key === 'examples' ? 'Demo examples' : key === 'demo' ? 'My Demo' : 'Live'}
           </button>)}
       </div>
     </div>
-    {source.error ? <p role="alert">Usage unavailable. <button onClick={source.refresh}>Retry</button></p>
+    {source.error ? <p role="alert">Usage unavailable. <button onClick={() => {
+      activeScope.current?.focus();
+      source.refresh();
+    }}>Retry</button></p>
       : items ? <Metrics items={items} scope={scope} /> : <p role="status">Loading usage…</p>}
   </>;
   return <main className="container usage">
@@ -184,7 +189,7 @@ function RateForm({ provider }: { provider: Provider }) {
         {rates && <button className="secondary" type="button" onClick={() => save(true)}>Clear rates</button>}
         <button className="primary" type="submit">{saving ? 'Saving…' : 'Save rates'}</button>
       </footer>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p className="saved" role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   </form>;
@@ -192,14 +197,18 @@ function RateForm({ provider }: { provider: Provider }) {
 
 export function CostSettings() {
   const { catalog, refresh } = useCatalog();
+  const heading = useRef<HTMLHeadingElement>(null);
   return <main className="container models">
-    <div className="page-title"><h1>Settings</h1><a className="secondary" href="#usage">Usage &amp; Costs <Icon name="arrow" /></a></div>
+    <div className="page-title"><h1 ref={heading} tabIndex={-1}>Settings</h1><a className="secondary" href="#usage">Usage &amp; Costs <Icon name="arrow" /></a></div>
     <h2>Model rates</h2>
     <p>Set both rates to estimate costs when a provider reports tokens but no USD amount.
       New runs and reruns use these rates. Existing runs keep their original rates.</p>
     <p className="mode-note">No default prices. Changing a configuration’s model clears its rates.</p>
     {catalog === undefined && <p role="status">Loading settings…</p>}
-    {catalog === null && <p role="alert">Settings unavailable. <button onClick={refresh}>Retry</button></p>}
+    {catalog === null && <p role="alert">Settings unavailable. <button onClick={() => {
+      heading.current?.focus();
+      refresh();
+    }}>Retry</button></p>}
     {catalog && (catalog.providers.length ? <div className="model-grid rates">
       {catalog.providers.map(p => <RateForm key={p.id} provider={p} />)}
     </div> : <section className="panel empty"><h2>No providers configured</h2>

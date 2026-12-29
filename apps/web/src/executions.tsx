@@ -24,7 +24,8 @@ function RunList({ items, examples }: { items: HistoryRun[]; examples: boolean }
             <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)} · {items.filter(r => r.status === value).length}</option>)}
         </select>
       </div>
-      {!rows.length && <p className="no-decisions">{status ? 'No matching runs.' : 'Run a saved workflow to see its results here.'}</p>}
+      {!rows.length && <p className="no-decisions" role="status">{status ? 'No matching runs.'
+        : examples ? 'No Demo examples available.' : 'Run a saved workflow to see its results here.'}</p>}
       <ul>{rows.slice(0, limit).map(run => (
         <li key={run.id}>
           <a className="run-row" href={`#executions/${run.id}`}>
@@ -58,7 +59,10 @@ function History() {
       const demo = source === examples;
       const label = demo ? 'Demo examples' : 'My runs';
       if (view !== 'All' && view !== label) return null;
-      if (source.error) return <p key={label} role="alert">{label} unavailable. <button onClick={source.refresh}>Retry</button></p>;
+      if (source.error) return <p key={label} role="alert">{label} unavailable. <button onClick={event => {
+        event.currentTarget.closest('main')?.focus();
+        source.refresh();
+      }}>Retry</button></p>;
       if (!source.items) return <p key={label} role="status">Loading {label}…</p>;
       if (!demo && !source.items.length && view === 'All') return null;
       return <RunList key={label} items={source.items} examples={demo} />;
@@ -67,7 +71,7 @@ function History() {
 }
 
 function Detail({ id, replay }: { id: string; replay: boolean }) {
-  const { run, notice, reconnect } = useExecution(id, !replay);
+  const { run, notice, reconnect, missing } = useExecution(id, !replay);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   async function rerun() {
@@ -80,7 +84,12 @@ function Detail({ id, replay }: { id: string; replay: boolean }) {
     } else setError(result.message);
     setStarting(false);
   }
-  const connection = <p role="status">{notice || 'Loading execution…'} {reconnect && <button onClick={reconnect}>Retry</button>}</p>;
+  const connection = <p role={missing || reconnect ? 'alert' : 'status'}>
+    {notice || 'Loading execution…'} {reconnect && <button onClick={event => {
+      event.currentTarget.closest('main')?.focus();
+      reconnect();
+    }}>Retry</button>}
+  </p>;
   if (!run) return connection;
   if (replay) return <Replay run={run} />;
   const history = detailHistory(run);
@@ -161,5 +170,7 @@ function Detail({ id, replay }: { id: string; replay: boolean }) {
 }
 
 export function Executions({ id, replay = false }: { id?: string; replay?: boolean }) {
-  return <main className={`container executions${replay ? ' replay' : ''}`}>{id ? <Detail id={id} replay={replay} /> : <History />}</main>;
+  return <main tabIndex={-1} className={`container executions${replay ? ' replay' : ''}`}>
+    {id ? <Detail id={id} replay={replay} /> : <History />}
+  </main>;
 }

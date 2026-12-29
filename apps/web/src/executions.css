@@ -30,10 +30,15 @@
   cursor: pointer;
 }
 .run-row:hover, .trace-step summary:hover, .trace-step[open] { background: #1b1b2b; }
+.run-row:focus-visible, .trace-step summary:focus-visible { outline-offset: -3px; }
 .trace-step[open] summary > svg { transform: rotate(90deg); }
 .executions li + li, .trace-step + .trace-step { border-top: 1px solid var(--border); }
 .executions small, .executions strong, .preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .executions small { margin-top: 5px; font-size: 12px; }
+.executions .run-row :is(strong, small), .executions .trace-step summary strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .preview { font-family: monospace; }
 .trace-step section { padding: 0 24px 8px; }
 .trace-step h3 { font-size: 13px; }

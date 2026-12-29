@@ -36,6 +36,7 @@ button {
 button:disabled { opacity: .6; cursor: wait; }
 button, a { transition: color .16s, background-color .16s, border-color .16s, box-shadow .16s; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.bar nav a:focus-visible, .panel .more:focus-visible { outline-offset: -3px; }
 .container { width: min(1160px, 90%); margin-inline: auto; }
 
 /* Workspace navigation */
@@ -140,6 +141,15 @@ main { padding-block: 42px 64px; }
 .hero-actions, .hero-actions a, .scope-bar, .scope-bar a { display: flex; align-items: center; gap: 8px; }
 .hero-actions { gap: 16px; flex-wrap: wrap; }
 .hero-actions a, .scope-bar a, [role=alert] button { color: var(--accent); font-weight: 570; }
+main p[role=alert] { color: #ff9aab; overflow-wrap: anywhere; }
+main p[role=alert] button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 9px;
+  background: #27213f;
+}
+main p[role=alert] button:hover { background: #392e5c; }
+main > p[role=status] { color: var(--muted); }
 .scope-bar { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .scope-bar select, .run-list select {
   font: inherit; font-size: 13px; color: var(--text); padding: 9px;
@@ -241,7 +251,7 @@ dialog::backdrop { background: #05050bc4; backdrop-filter: blur(5px); }
 body:has(dialog[open]) { overflow: hidden; }
 .dialog-heading { gap: 13px; margin-bottom: 24px; }
 .dialog-heading h2 { font-size: 20px; }
-.close { width: 36px; height: 36px; margin-left: auto; border-radius: 8px; color: var(--muted); }
+.close { width: 44px; height: 44px; flex: none; margin-left: auto; border-radius: 8px; color: var(--muted); }
 label { display: block; margin-top: 18px; font-size: 13px; font-weight: 550; }
 label span { color: var(--muted); font-weight: 400; }
 input, textarea {
@@ -295,6 +305,9 @@ article p { margin: 12px 0 26px; white-space: pre-wrap; }
   .recent time { grid-area: 2 / 2; }
   .system li { min-height: 55px; }
   input, textarea { font-size: 16px; }
+  header .bar nav a, .switcher button, .details-link, .hero-actions a, .panel-title a,
+  .dash-heading a, .run-meta a, .builtins summary { min-height: 44px; }
+  .builtins summary { padding-block: 12px; }
 }
 @media (max-width: 580px) {
   .switcher button { padding: 9px 10px; font-size: 12px; }

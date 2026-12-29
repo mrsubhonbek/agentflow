@@ -101,7 +101,7 @@ export function Tools() {
   return <main className="container models">
     <div className="page-title"><h1>MCP Tools</h1></div>
     {catalog && <CatalogSwitch mine={mine} change={setMine} count={catalog.demo.tools.length} />}
-    {catalog === undefined && <p role="status">Loading…</p>}
+    {catalog === undefined && <p role="status">Loading tools…</p>}
     {(catalog === null || (mine && error)) && <p role="alert">Tool settings unavailable. <button onClick={() => { setError(false); refresh(); }}>Reload</button></p>}
     {catalog && !mine && <>
       <p className="mode-note"><Icon name="mcp" />Read-only simulations · Choose a tool in an MCP block. No connections or external actions.</p>
@@ -252,12 +252,12 @@ export function Settings({ agents, createAgent }: { agents: boolean; createAgent
       {catalog && !mine && (agents ? <DemoAgents demo={catalog.demo} /> : <DemoProviders demo={catalog.demo} />)}
       {mine && <p className="scope-note">{agents ? 'Give AI Agent blocks a role, instructions and a model.' :
         'Configure a model for LLM blocks and agents. Connections are never tested automatically.'}</p>}
-      {catalog === null && <p role="alert">Could not load settings. <button onClick={refresh}>Retry</button></p>}
-      {catalog === undefined && <p role="status">Loading…</p>}
+      {catalog === null && <p role="alert">{title} unavailable. <button onClick={refresh}>Retry</button></p>}
+      {catalog === undefined && <p role="status">Loading {agents ? 'agents' : 'AI providers'}…</p>}
       {mine && catalog && <p className="mode-note"><Icon name="spark" />{catalog.live
         ? 'Live models available. Only Run live sends input and context to providers.'
         : 'Demo mode · No model calls or API keys required.'}</p>}
-      {saved && !createAgent && <p role="status">Configuration saved.</p>}
+      {saved && !createAgent && <p className="saved" role="status">Configuration saved.</p>}
       {catalog && editing && <Configuration key={editing === 'new' ? editing : editing.id}
         current={editing === 'new' ? undefined : editing} catalog={catalog} agents={agents}
         close={ok => {

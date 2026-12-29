@@ -3,7 +3,8 @@
 .models .page-title { margin-bottom: 12px; flex-wrap: wrap; gap: 12px; }
 .models p, .models small { color: var(--muted); line-height: 1.55; }
 .models [role=alert] { color: #ff9aab; margin-top: 12px; }
-.models [role=status] { color: var(--mint); margin: 12px 0; }
+.models [role=status] { color: var(--muted); margin: 12px 0; }
+.models .saved { color: var(--mint); }
 .models .mode-note, .model-grid article > div, .model-form footer { display: flex; align-items: center; gap: 12px; }
 .models .mode-note { color: var(--accent); margin: 18px 0 24px; font-size: 13px; }
 .models svg { flex-shrink: 0; }

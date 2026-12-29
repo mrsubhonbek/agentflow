@@ -36,7 +36,9 @@ export function WorkflowDialog({ value, close, saved }: {
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw new Error();
-      saved(await response.json());
+      const workflow = await response.json();
+      dialog.current?.close();
+      saved(workflow);
     } catch {
       setError('Couldn’t confirm the save. Check your connection and workflow list before retrying.');
       setSaving(false);
@@ -44,14 +46,13 @@ export function WorkflowDialog({ value, close, saved }: {
   }
 
   return (
-    <dialog aria-labelledby="dialog-title" ref={dialog} onCancel={event => {
+    <dialog aria-labelledby="dialog-title" ref={dialog} onClose={close} onCancel={event => {
       if (saving) event.preventDefault();
-      else close();
     }}>
       <div className="dialog-heading">
         <span className="tile"><Icon name="flow" size={21} /></span>
         <h2 id="dialog-title">{value === 'new' ? 'New workflow' : 'Workflow details'}</h2>
-        <button className="close" aria-label="Close" disabled={saving} onClick={close}><Icon name="close" /></button>
+        <button className="close" aria-label="Close" disabled={saving} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
       {value === 'new' ? (
         <form noValidate onSubmit={submit} onInput={() => setError('')}>
@@ -66,7 +67,7 @@ export function WorkflowDialog({ value, close, saved }: {
           </label>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">
-            <button type="button" className="secondary" disabled={saving} onClick={close}>Cancel</button>
+            <button type="button" className="secondary" disabled={saving} onClick={() => dialog.current?.close()}>Cancel</button>
             <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Create workflow'}</button>
           </div>
         </form>

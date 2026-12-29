@@ -130,7 +130,10 @@ function Preview({ item, close }: { item: TemplateSummary; close: () => void }) 
     <section className="preview-content" aria-label="Workflow preview" tabIndex={0}>
       <p>{item.description}</p>
       {data === undefined ? <p role="status">Loading preview…</p> : data === null ?
-        <p role="alert">Couldn’t load the preview. <button onClick={retry}>Retry</button></p> : <>
+        <p role="alert">Couldn’t load the preview. <button onClick={event => {
+          event.currentTarget.closest('section')?.focus();
+          retry();
+        }}>Retry</button></p> : <>
           <div className="preview-stats">{data.graph.nodes.length} blocks · {data.graph.edges.length} connections
             {data.graph.nodes.some(n => n.type === 'approval') && <span><Icon name="approval" size={16} />Human approval</span>}
           </div>
@@ -152,6 +155,7 @@ export function Templates() {
   const { data: items, retry } = useTemplates<TemplateSummary[]>();
   const [selected, select] = useState<TemplateSummary>();
   const [search, setSearch] = useState('');
+  const searchBox = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<Category | 'All'>('All');
   const categories = new Set(items?.map(item => item.category));
   const results = filterTemplates(items ?? [], search, category);
@@ -159,12 +163,15 @@ export function Templates() {
     <div className="page-title">
       <div><h1>Templates</h1><p>Explore ready-to-run Demo workflows and make your own editable copy.</p></div>
       <div className="template-search"><Icon name="search" />
-        <input type="search" placeholder="Search templates…" aria-label="Search templates"
+        <input ref={searchBox} type="search" placeholder="Search templates…" aria-label="Search templates"
           value={search} onChange={event => setSearch(event.target.value)} />
       </div>
     </div>
     {items === undefined ? <p role="status">Loading templates…</p> : items === null ?
-      <p role="alert">Couldn’t load templates. <button onClick={retry}>Retry</button></p> : <>
+      <p role="alert">Couldn’t load templates. <button onClick={() => {
+        searchBox.current?.focus();
+        retry();
+      }}>Retry</button></p> : <>
         <div className="template-filters" role="group" aria-label="Template categories">
           {(['All', ...categories] as const).map(key =>
             <button key={key} aria-pressed={category === key} onClick={() => setCategory(key)}>{key}</button>)}
@@ -172,7 +179,11 @@ export function Templates() {
         <p role="status">{results.length} {results.length === 1 ? 'template' : 'templates'}</p>
         {!results.length && <section className="panel empty">
           <Icon name="search" size={28} /><h2>{items.length ? 'No matching templates' : 'No templates available'}</h2>
-          {!!items.length && <button className="secondary" onClick={() => { setSearch(''); setCategory('All'); }}>Clear filters</button>}
+          {!!items.length && <button className="secondary" onClick={() => {
+            setSearch('');
+            setCategory('All');
+            searchBox.current?.focus();
+          }}>Clear filters</button>}
         </section>}
         <ul className="template-grid">{results.map(item =>
           <li key={item.id} data-category={item.category}>

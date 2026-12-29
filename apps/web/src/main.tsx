@@ -158,6 +158,7 @@ function App() {
   const library = page === 'Templates' || page === 'Agent Playground';
   const editor = !dashboard && !executions && !approvals && !settings && page !== 'Workflows' && !library;
   const unsaved = useRef(false);
+  const newWorkflow = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function navigate(event: HashChangeEvent) {
@@ -209,11 +210,15 @@ function App() {
   if (approvals) return <>{navigation}<Approvals key={page} id={page.split('/')[1]} /></>;
 
   function closeDialog() {
-    if (location.hash === '#workflows/new') history.replaceState(null, '', '#workflows');
+    if (location.hash === '#workflows/new') {
+      history.replaceState(null, '', '#workflows');
+      // The palette opener may no longer exist after the route change.
+      newWorkflow.current?.focus();
+    }
     setDialog(null);
   }
   const create = (
-    <button className="primary" onClick={() => setDialog('new')}>
+    <button className="primary" ref={newWorkflow} onClick={() => setDialog('new')}>
       <Icon name="plus" size={19} />New workflow
     </button>
   );

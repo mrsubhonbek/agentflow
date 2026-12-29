@@ -71,6 +71,12 @@ async function exercise(page, mobile) {
 
   await page.goto(`${origin}/#workflows`);
   const name = `Parallel notes ${randomUUID().slice(0, 8)}`;
+  const create = page.getByRole('button', { name: 'New workflow', exact: true });
+  await press(create);
+  await page.getByLabel('Workflow name').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.ok(await focused(create));
   await button('New workflow');
   await page.getByLabel('Workflow name').fill(name);
   await button('Create workflow');
@@ -280,6 +286,7 @@ async function exercise(page, mobile) {
   await search.fill('no matching template');
   await button('Clear filters');
   assert.equal(await search.inputValue(), '');
+  assert.ok(await focused(search));
   await search.fill('REVIEW');
   await button('Development');
   await page.getByText('2 templates', { exact: true }).waitFor();
@@ -648,6 +655,54 @@ async function exercise(page, mobile) {
   console.log('PASS command search, retry, keyboard and touch, native forms, duplicate names, cancel and saved Demo launch');
 }
 
+async function narrowScreen(page) {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (new URL(request.url()).origin !== origin || request.method() !== 'GET') errors.push(request.url());
+  });
+  const nav = async hash => {
+    await page.locator(`nav a[href="#${hash}"]`).tap();
+    await page.locator(`nav a[aria-current="page"][href="#${hash}"]`).waitFor();
+    assert.equal(await page.locator('nav [aria-current]').count(), 1);
+  };
+  const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.goto(`${origin}/#executions`);
+  await page.locator('.run-row').first().waitFor();
+  assert.ok(await page.locator('.run-row strong, .run-row small').evaluateAll(nodes =>
+    nodes.every(node => node.scrollWidth <= node.clientWidth)));
+  await fits();
+  await page.getByLabel('Example status').selectOption('queued');
+  await page.getByText('No matching runs.').waitFor();
+  await nav('workflows');
+  const details = page.getByRole('button', { name: /^Details for / }).first();
+  await details.press('Enter');
+  await page.getByRole('dialog').waitFor();
+  await fits();
+  await page.getByRole('button', { name: 'Close', exact: true }).tap();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.ok(await details.evaluate(el => el === document.activeElement));
+
+  let unavailable = true;
+  await page.route(`${origin}/api/templates`, route => unavailable ? route.abort() : route.continue());
+  await nav('templates');
+  const retry = page.getByRole('alert').getByRole('button', { name: 'Retry' });
+  await retry.waitFor();
+  assert.ok(await retry.evaluate(el => el.offsetHeight >= 44 && el.offsetWidth >= 44));
+  await fits();
+  unavailable = false;
+  await retry.tap();
+  await page.getByText('16 templates', { exact: true }).waitFor();
+  assert.ok(await page.getByRole('searchbox').evaluate(el => el === document.activeElement));
+  await fits();
+  await nav('usage');
+  await page.getByRole('button', { name: 'Live', exact: true }).tap();
+  await page.getByText('No live model steps').waitFor();
+  await fits();
+  assert.deepEqual(errors, []);
+  console.log('PASS narrow navigation, readable runs, focus return, empty filter and touch retry');
+}
+
 const browser = await chromium.launch();
 try {
   for (const mobile of [false, true]) {
@@ -657,6 +712,9 @@ try {
     await exercise(page, mobile);
     await page.close();
   }
+  const narrow = await browser.newPage({ viewport: { width: 320, height: 780 }, isMobile: true, hasTouch: true });
+  await narrowScreen(narrow);
+  await narrow.close();
 } finally {
   await browser.close();
 }
